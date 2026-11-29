@@ -1,0 +1,225 @@
+import type { AppStore } from '../../application/store.js';
+import { defaultNodeRegistry, type NodeTypeRegistry } from '../../domain/node-registry.js';
+import { countDeep, findEdge, findNode, getLayerNames } from '../../domain/tree.js';
+import type { FlowNode } from '../../domain/types.js';
+import { armConfirmButton, escapeHtml } from './dom-utils.js';
+
+export interface SideRendererCallbacks {
+  readonly onEnterNode: (nodeId: string) => void;
+  readonly onOpenLinkPicker: () => void;
+  readonly onFollowLink: (nodeId: string) => void;
+}
+
+export class SideRenderer {
+  private readonly sideEl: HTMLElement;
+  private readonly store: AppStore;
+  private readonly registry: NodeTypeRegistry;
+  private readonly callbacks: SideRendererCallbacks;
+
+  constructor(
+    sideEl: HTMLElement,
+    store: AppStore,
+    callbacks: SideRendererCallbacks,
+    registry: NodeTypeRegistry = defaultNodeRegistry,
+  ) {
+    this.sideEl = sideEl;
+    this.store = store;
+    this.callbacks = callbacks;
+    this.registry = registry;
+    this.bindEvents();
+  }
+
+  render(): void {
+    const state = this.store.getState();
+    const { layer, parents } = this.store.getCurrentLayer();
+    const parent = parents[parents.length - 1];
+    const node =
+      state.selection?.kind === 'node' ? findNode(layer, state.selection.id) : undefined;
+    const edge =
+      state.selection?.kind === 'edge' ? findEdge(layer, state.selection.id) : undefined;
+
+    let html = '';
+
+    if (node && state.mode === 'edit') {
+      const subCounts = node.child ? countDeep(node.child) : null;
+      const typeOptions = this.registry
+        .list()
+        .map(
+          (spec) =>
+            `<option value="${escapeHtml(spec.id)}"${node.type === spec.id ? ' selected' : ''}>${escapeHtml(spec.label)}</option>`,
+        )
+        .join('');
+
+      html +=
+        `<div class="sec"><div class="kicker">Step</div>` +
+        `<label for="f-label">Name</label><textarea id="f-label" rows="2">${escapeHtml(node.label)}</textarea>` +
+        `<label for="f-type">Shape</label><select id="f-type">${typeOptions}</select>` +
+        `<label for="f-who">Owner or instrument</label><input id="f-who" value="${escapeHtml(node.who)}" placeholder="e.g. Analyst, HPLC-02" autocomplete="off">` +
+        `<label for="f-note">Notes</label><textarea id="f-note" rows="4" placeholder="What happens here and why it matters">${escapeHtml(node.note)}</textarea></div>` +
+        `<div class="sec"><div class="kicker">Sub-flow</div>` +
+        (subCounts
+          ? `<p class="meta">${subCounts.steps} step${subCounts.steps === 1 ? '' : 's'} across ${subCounts.layers} layer${subCounts.layers === 1 ? '' : 's'} below this step.</p>` +
+            `<div class="btnrow"><button type="button" class="btn primary" data-act="open">Open sub-flow</button>` +
+            `<button type="button" class="btn" data-act="rm-child">Remove sub-flow</button></div>`
+          : `<p class="meta">Break this step into its own flowchart.</p><button type="button" class="btn primary" data-act="open">Add sub-flow</button>`) +
+        `</div>` +
+        this.renderLinkSection(node) +
+        `<div class="sec"><button type="button" class="btn danger" data-act="del-node">Delete step</button></div>`;
+    } else if (node) {
+      const spec = this.registry.get(node.type);
+      const linkNames = node.link ? getLayerNames(state.doc, node.link) : null;
+      html +=
+        `<div class="sec"><div class="kicker">${escapeHtml(spec.label)}</div>` +
+        `<h2 class="big">${escapeHtml(node.label || 'Untitled')}</h2>` +
+        (node.who ? `<p class="who-line">${escapeHtml(node.who)}</p>` : '') +
+        (node.note ? `<p class="note">${escapeHtml(node.note)}</p>` : `<p class="meta">No notes on this step.</p>`) +
+        (node.child
+          ? `<button type="button" class="btn primary" data-act="open">Open sub-flow (${node.child.nodes.length} steps)</button>`
+          : '') +
+        (linkNames
+          ? `<button type="button" class="btn" data-act="link-go">\u2197 Go to linked layer</button>`
+          : '') +
+        `</div>`;
+    } else if (edge && state.mode === 'edit') {
+      const fromNode = findNode(layer, edge.from);
+      const toNode = findNode(layer, edge.to);
+      html +=
+        `<div class="sec"><div class="kicker">Connection</div>` +
+        `<p class="meta">${escapeHtml(fromNode?.label || 'Untitled')} \u2192 ${escapeHtml(toNode?.label || 'Untitled')}</p>` +
+        `<label for="e-label">Label</label><input id="e-label" value="${escapeHtml(edge.label)}" placeholder="e.g. Yes, No, Retest" autocomplete="off">` +
+        `<div class="btnrow"><button type="button" class="btn" data-act="flip">Reverse direction</button>` +
+        `<button type="button" class="btn danger" data-act="del-edge">Delete</button></div></div>`;
+    } else {
+      const deepCounts = countDeep(layer);
+      html +=
+        `<div class="sec"><div class="kicker">${parent ? 'About this layer' : 'This chart'}</div>` +
+        `<h2 class="big">${escapeHtml(parent ? parent.label || 'Untitled' : state.doc.title)}</h2>` +
+        (parent?.who ? `<p class="who-line">${escapeHtml(parent.who)}</p>` : '') +
+        (parent?.note ? `<p class="note">${escapeHtml(parent.note)}</p>` : '') +
+        `<div class="stat"><div><b>${layer.nodes.length}</b><span>steps here</span></div>` +
+        `<div><b>${deepCounts.layers - 1}</b><span>layers below</span></div></div></div>`;
+
+      if (state.mode === 'edit') {
+        html +=
+          `<div class="sec"><div class="kicker">How to</div><ul class="guide">` +
+          `<li><b>Add a step</b> with the buttons under the canvas, or double-click empty space.</li>` +
+          `<li><b>Connect steps</b> by dragging the dot on a step&rsquo;s bottom edge onto another step. Release on empty space to create a new step.</li>` +
+          `<li><b>Go a layer deeper</b> by double-clicking a step, or choose Add sub-flow. Steps with a sub-flow show a \u25b8 badge and a stacked outline.</li>` +
+          `<li><b>Edit details</b> by selecting a step or a connection.</li>` +
+          `<li><b>Nest a step</b> by dragging it onto another step and releasing. It moves into that step&rsquo;s sub-flow (connections to it are removed; Undo restores them).</li>` +
+          `<li><b>Link a step</b> to any other layer from the sidebar. Its \u2197 badge then jumps there; Back (or Alt+\u2190) returns.</li>` +
+          `<li><b>Notes:</b> steps with notes show an <b>i</b> badge. Hover it to preview, click to pin (then drag the card wherever you like), click again or press Esc to close.</li>` +
+          `<li><b>Keys:</b> Delete removes the selection, Esc goes up a layer, Ctrl+Z undoes, [ and ] hide or show the side panels.</li></ul></div>`;
+      } else {
+        html +=
+          `<div class="sec"><p class="meta">Click a step for details. Hover or click the <b>i</b> badge on a step to read its notes. Click a \u2197 badge to jump to the layer it links to; Back or Alt+\u2190 returns. Click a \u25b8 badge, or double-click a step, to open the flowchart inside it. Esc goes back up.</p></div>`;
+      }
+    }
+
+    this.sideEl.innerHTML = html;
+  }
+
+  private renderLinkSection(node: FlowNode): string {
+    const header = `<div class="sec"><div class="kicker">Link to another layer</div>`;
+    if (!node.link) {
+      return (
+        `${header}<p class="meta">Adds a \u2197 badge to this step. Clicking the badge jumps to a layer elsewhere in the chart.</p>` +
+        `<button type="button" class="btn primary" data-act="link-pick">Choose layer\u2026</button></div>`
+      );
+    }
+    const names = getLayerNames(this.store.getState().doc, node.link);
+    const statusHtml = names
+      ? `<p class="meta">${escapeHtml(names.join(' \u203a '))}</p>`
+      : `<p class="err">The linked layer no longer exists.</p>`;
+    return (
+      `${header}${statusHtml}<div class="btnrow">` +
+      (names ? `<button type="button" class="btn" data-act="link-go">Go there</button>` : '') +
+      `<button type="button" class="btn" data-act="link-pick">Change\u2026</button>` +
+      `<button type="button" class="btn" data-act="link-rm">Remove link</button></div></div>`
+    );
+  }
+
+  private bindEvents(): void {
+    this.sideEl.addEventListener('focusin', (event) => {
+      if ((event.target as Element | null)?.matches('input,textarea,select')) {
+        this.store.beginTextEdit();
+      }
+    });
+
+    this.sideEl.addEventListener('focusout', (event) => {
+      if ((event.target as Element | null)?.matches('input,textarea,select')) {
+        this.store.commitTextEdit();
+      }
+    });
+
+    this.sideEl.addEventListener('input', (event) => {
+      const target = event.target as HTMLInputElement | HTMLTextAreaElement | null;
+      if (!target) return;
+      const state = this.store.getState();
+
+      if (state.selection?.kind === 'node') {
+        if (target.id === 'f-label') {
+          this.store.dispatch(
+            { type: 'UPDATE_NODE', path: state.path, nodeId: state.selection.id, patch: { label: target.value } },
+            { recordUndo: false, saveMode: 'debounced' },
+          );
+          this.store.commitTextEdit();
+        } else if (target.id === 'f-who') {
+          this.store.dispatch(
+            { type: 'UPDATE_NODE', path: state.path, nodeId: state.selection.id, patch: { who: target.value } },
+            { recordUndo: false, saveMode: 'debounced' },
+          );
+          this.store.commitTextEdit();
+        } else if (target.id === 'f-note') {
+          this.store.dispatch(
+            { type: 'UPDATE_NODE', path: state.path, nodeId: state.selection.id, patch: { note: target.value } },
+            { recordUndo: false, saveMode: 'debounced' },
+          );
+          this.store.commitTextEdit();
+        }
+      } else if (state.selection?.kind === 'edge' && target.id === 'e-label') {
+        this.store.dispatch(
+          { type: 'UPDATE_EDGE', path: state.path, edgeId: state.selection.id, label: target.value },
+          { recordUndo: false, saveMode: 'debounced' },
+        );
+        this.store.commitTextEdit();
+      }
+    });
+
+    this.sideEl.addEventListener('change', (event) => {
+      const target = event.target as HTMLSelectElement | null;
+      if (!target || target.id !== 'f-type') return;
+      const state = this.store.getState();
+      if (state.selection?.kind !== 'node') return;
+      this.store.dispatch(
+        { type: 'UPDATE_NODE', path: state.path, nodeId: state.selection.id, patch: { type: target.value } },
+        { recordUndo: false, saveMode: 'debounced' },
+      );
+      this.store.commitTextEdit();
+    });
+
+    this.sideEl.addEventListener('click', (event) => {
+      const button = (event.target as Element | null)?.closest<HTMLElement>('[data-act]');
+      if (!button?.dataset.act) return;
+      const state = this.store.getState();
+      const act = button.dataset.act;
+
+      if (act === 'open' && state.selection?.kind === 'node') {
+        this.callbacks.onEnterNode(state.selection.id);
+      } else if (act === 'rm-child' && state.selection?.kind === 'node') {
+        if (!armConfirmButton(button)) return;
+        this.store.dispatch({ type: 'REMOVE_SUBFLOW', path: state.path, nodeId: state.selection.id });
+      } else if (act === 'link-pick') {
+        this.callbacks.onOpenLinkPicker();
+      } else if (act === 'link-go' && state.selection?.kind === 'node') {
+        this.callbacks.onFollowLink(state.selection.id);
+      } else if (act === 'link-rm' && state.selection?.kind === 'node') {
+        this.store.dispatch({ type: 'REMOVE_LINK', path: state.path, nodeId: state.selection.id });
+      } else if ((act === 'del-node' || act === 'del-edge') && state.selection) {
+        this.store.dispatch({ type: 'DELETE_SELECTION', path: state.path, selection: state.selection });
+      } else if (act === 'flip' && state.selection?.kind === 'edge') {
+        this.store.dispatch({ type: 'FLIP_EDGE', path: state.path, edgeId: state.selection.id });
+      }
+    });
+  }
+}

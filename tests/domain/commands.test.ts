@@ -1,0 +1,531 @@
+import { describe, expect, it } from 'vitest';
+import { executeCommand } from '../../src/domain/commands.js';
+import { createDefaultNodeRegistry } from '../../src/domain/node-registry.js';
+import { getLayerAt } from '../../src/domain/tree.js';
+import type {
+  FlowDocument,
+  FlowEdge,
+  FlowNode,
+  IdGenerator,
+  Layer,
+  LayerPath,
+} from '../../src/domain/types.js';
+
+function createTestIds(start = 1): IdGenerator {
+  let counter = start;
+  return {
+    nextId(prefix = ''): string {
+      const id = `${prefix}${counter}`;
+      counter += 1;
+      return id;
+    },
+  };
+}
+
+function createSequenceIds(sequence: readonly string[]): IdGenerator {
+  let index = 0;
+  return {
+    nextId(prefix = ''): string {
+      const val = sequence[index];
+      index += 1;
+      return val ?? `${prefix}fallback-${index}`;
+    },
+  };
+}
+
+function makeNode(
+  id: string,
+  overrides: Partial<FlowNode> = {},
+): FlowNode {
+  return {
+    id,
+    type: 'step',
+    label: id,
+    x: 100,
+    y: 100,
+    who: '',
+    note: '',
+    child: null,
+    link: null,
+    ...overrides,
+  };
+}
+
+function makeEdge(id: string, from: string, to: string, label = ''): FlowEdge {
+  return { id, from, to, label };
+}
+
+function makeDoc(): FlowDocument {
+  const childLayer: Layer = {
+    nodes: [
+      makeNode('c1', { label: 'Child 1', x: 120, y: 160, link: ['n1'] }),
+      makeNode('c2', { label: 'Child 2', x: 360, y: 160 }),
+    ],
+    edges: [makeEdge('ce1', 'c1', 'c2')],
+  };
+  return {
+    title: 'Main Chart',
+    root: {
+      nodes: [
+        makeNode('n1', { label: 'First', x: 100, y: 100, child: childLayer }),
+        makeNode('n2', { label: 'Second', x: 300, y: 100, type: 'dec' }),
+        makeNode('n3', { label: 'Third', x: 500, y: 100, link: ['n1'] }),
+      ],
+      edges: [
+        makeEdge('e1', 'n1', 'n2'),
+        makeEdge('e2', 'n2', 'n3', 'Yes'),
+      ],
+    },
+  };
+}
+
+describe('commands', () => {
+  it('SET_TITLE updates title immutably and skips unchanged title', () => {
+    const doc = makeDoc();
+    const before = JSON.stringify(doc);
+    const ids = createTestIds();
+
+    const noOp = executeCommand(doc, { type: 'SET_TITLE', title: 'Main Chart' }, ids);
+    expect(noOp.changed).toBe(false);
+    expect(noOp.doc).toBe(doc);
+
+    const updated = executeCommand(doc, { type: 'SET_TITLE', title: 'Updated' }, ids);
+    expect(updated.changed).toBe(true);
+    expect(updated.doc.title).toBe('Updated');
+    expect(JSON.stringify(doc)).toBe(before);
+  });
+
+  it('ADD_NODE adds node with registry default or explicit label and retries colliding IDs', () => {
+    const doc = makeDoc();
+    const before = JSON.stringify(doc);
+    const ids = createSequenceIds(['n1', 'n2', 'n4']);
+
+    const added = executeCommand(
+      doc,
+      { type: 'ADD_NODE', path: [], nodeType: 'dec', x: 220, y: 340 },
+      ids,
+    );
+    expect(added.changed).toBe(true);
+    expect(added.createdNodeId).toBe('n4');
+    expect(added.doc.root.nodes[3]).toEqual({
+      id: 'n4',
+      type: 'dec',
+      label: 'Decision?',
+      x: 220,
+      y: 340,
+      who: '',
+      note: '',
+      child: null,
+      link: null,
+    });
+    expect(JSON.stringify(doc)).toBe(before);
+
+    // Nested layer + custom registry + explicit label
+    const customRegistry = createDefaultNodeRegistry();
+    customRegistry.register({
+      ...customRegistry.get('step'),
+      id: 'timer',
+      defaultLabel: 'Wait',
+    });
+    const nested = executeCommand(
+      doc,
+      { type: 'ADD_NODE', path: ['n1'], nodeType: 'timer', x: 40, y: 80, label: 'Incubate' },
+      createTestIds(),
+      customRegistry,
+    );
+    expect(nested.changed).toBe(true);
+    expect(getLayerAt(nested.doc, ['n1'])?.layer.nodes[2]).toMatchObject({
+      type: 'timer',
+      label: 'Incubate',
+      x: 40,
+      y: 80,
+    });
+
+    // Invalid path
+    const invalid = executeCommand(
+      doc,
+      { type: 'ADD_NODE', path: ['missing'], nodeType: 'step', x: 0, y: 0 },
+      createTestIds(),
+    );
+    expect(invalid.changed).toBe(false);
+    expect(invalid.error).toBeDefined();
+  });
+
+  it('ADD_CONNECTED_NODE atomically creates node and outgoing edge', () => {
+    const doc = makeDoc();
+    const before = JSON.stringify(doc);
+    const ids = createTestIds(10);
+
+    const res = executeCommand(
+      doc,
+      { type: 'ADD_CONNECTED_NODE', path: [], fromNodeId: 'n2', nodeType: 'step', x: 300, y: 260 },
+      ids,
+    );
+    expect(res.changed).toBe(true);
+    expect(res.createdNodeId).toBe('10');
+    expect(res.createdEdgeId).toBe('e11');
+    expect(res.doc.root.nodes).toHaveLength(4);
+    expect(res.doc.root.edges[2]).toEqual({
+      id: 'e11',
+      from: 'n2',
+      to: '10',
+      label: 'No',
+    });
+    expect(JSON.stringify(doc)).toBe(before);
+
+    const missingSource = executeCommand(
+      doc,
+      { type: 'ADD_CONNECTED_NODE', path: [], fromNodeId: 'nope', nodeType: 'step', x: 0, y: 0 },
+      createTestIds(),
+    );
+    expect(missingSource.changed).toBe(false);
+  });
+
+  it('MOVE_NODE and UPDATE_NODE update immutably and detect no-ops', () => {
+    const doc = makeDoc();
+    const before = JSON.stringify(doc);
+    const ids = createTestIds();
+
+    expect(
+      executeCommand(doc, { type: 'MOVE_NODE', path: [], nodeId: 'n1', x: 100, y: 100 }, ids).changed,
+    ).toBe(false);
+
+    const moved = executeCommand(
+      doc,
+      { type: 'MOVE_NODE', path: [], nodeId: 'n1', x: 240, y: 180 },
+      ids,
+    );
+    expect(moved.changed).toBe(true);
+    expect(moved.doc.root.nodes[0]).toMatchObject({ x: 240, y: 180 });
+    expect(JSON.stringify(doc)).toBe(before);
+
+    const updated = executeCommand(
+      doc,
+      {
+        type: 'UPDATE_NODE',
+        path: [],
+        nodeId: 'n1',
+        patch: { label: 'Renamed', who: 'Analyst', note: 'Details', type: 'data' },
+      },
+      ids,
+    );
+    expect(updated.changed).toBe(true);
+    expect(updated.doc.root.nodes[0]).toMatchObject({
+      label: 'Renamed',
+      who: 'Analyst',
+      note: 'Details',
+      type: 'data',
+    });
+
+    const noChangePatch = executeCommand(
+      doc,
+      { type: 'UPDATE_NODE', path: [], nodeId: 'n1', patch: { label: 'First' } },
+      ids,
+    );
+    expect(noChangePatch.changed).toBe(false);
+  });
+
+  it('DROP_NODE_INTO removes incident edges, creates/appends subflow, deduplicates ID, and remaps links', () => {
+    // Drop n1 (which has child c1 with link ['n1']) into n3 (which has no child, and has link ['n1'])
+    const doc = makeDoc();
+    const before = JSON.stringify(doc);
+    const ids = createTestIds();
+
+    const res = executeCommand(
+      doc,
+      { type: 'DROP_NODE_INTO', path: [], nodeId: 'n1', targetNodeId: 'n3' },
+      ids,
+    );
+    expect(res.changed).toBe(true);
+    expect(res.createdSubflow).toBe(true);
+    expect(res.removedEdgeCount).toBe(1); // edge e1 (n1 -> n2)
+    expect(res.doc.root.nodes.map((n) => n.id)).toEqual(['n2', 'n3']);
+    expect(res.doc.root.edges.map((e) => e.id)).toEqual(['e2']);
+
+    const n3 = res.doc.root.nodes[1]!;
+    expect(n3.link).toEqual(['n3', 'n1']);
+    expect(n3.child?.nodes).toHaveLength(1);
+    const movedN1 = n3.child!.nodes[0]!;
+    expect(movedN1).toMatchObject({ id: 'n1', x: 240, y: 200 });
+    expect(movedN1.child?.nodes[0]?.link).toEqual(['n3', 'n1']);
+    expect(JSON.stringify(doc)).toBe(before);
+
+    // Dropping a node whose ID collides in target's existing child layer deduplicates ID
+    const collisionDoc: FlowDocument = {
+      title: 'Collision',
+      root: {
+        nodes: [
+          makeNode('dup', { label: 'Moved Dup', child: { nodes: [makeNode('inner', { link: ['dup'] })], edges: [] } }),
+          makeNode('target', {
+            child: {
+              nodes: [makeNode('dup', { x: 100, y: 120 }), makeNode('other', { x: 200, y: 300 })],
+              edges: [],
+            },
+          }),
+        ],
+        edges: [],
+      },
+    };
+    const colRes = executeCommand(
+      collisionDoc,
+      { type: 'DROP_NODE_INTO', path: [], nodeId: 'dup', targetNodeId: 'target' },
+      createSequenceIds(['dup', 'unique-dup']),
+    );
+    expect(colRes.changed).toBe(true);
+    expect(colRes.createdSubflow).toBe(false);
+    expect(colRes.removedEdgeCount).toBe(0);
+    const targetChild = getLayerAt(colRes.doc, ['target'])?.layer;
+    expect(targetChild?.nodes).toHaveLength(3);
+    expect(targetChild?.nodes[2]).toMatchObject({
+      id: 'unique-dup',
+      x: 100,
+      y: 440,
+    });
+    expect(targetChild?.nodes[2]?.child?.nodes[0]?.link).toEqual(['target', 'unique-dup']);
+
+    // Cannot drop node into itself
+    const selfDrop = executeCommand(
+      doc,
+      { type: 'DROP_NODE_INTO', path: [], nodeId: 'n1', targetNodeId: 'n1' },
+      ids,
+    );
+    expect(selfDrop.changed).toBe(false);
+  });
+
+  it('ADD_EDGE, UPDATE_EDGE, and FLIP_EDGE enforce invariants and auto-labeling', () => {
+    const doc = makeDoc();
+    const before = JSON.stringify(doc);
+    const ids = createTestIds();
+
+    // Self-loop ignored
+    expect(
+      executeCommand(doc, { type: 'ADD_EDGE', path: [], from: 'n1', to: 'n1' }, ids).changed,
+    ).toBe(false);
+
+    // Duplicate ignored
+    expect(
+      executeCommand(doc, { type: 'ADD_EDGE', path: [], from: 'n1', to: 'n2' }, ids).changed,
+    ).toBe(false);
+
+    // Auto-labels 2nd outgoing edge from dec n2 as 'No' and retries colliding edge IDs (e1, e2 exist -> e3)
+    const secondOut = executeCommand(
+      doc,
+      { type: 'ADD_EDGE', path: [], from: 'n2', to: 'n1' },
+      ids,
+    );
+    expect(secondOut.changed).toBe(true);
+    expect(secondOut.createdEdgeId).toBe('e3');
+    expect(secondOut.doc.root.edges[2]).toEqual({ id: 'e3', from: 'n2', to: 'n1', label: 'No' });
+
+    const thirdOut = executeCommand(
+      secondOut.doc,
+      { type: 'ADD_EDGE', path: [], from: 'n2', to: 'n2' },
+      ids,
+    );
+    expect(thirdOut.changed).toBe(false);
+
+    // Explicit label overrides auto-label
+    const explicit = executeCommand(
+      doc,
+      { type: 'ADD_EDGE', path: [], from: 'n3', to: 'n1', label: 'Retry' },
+      createTestIds(),
+    );
+    expect(explicit.doc.root.edges[2]).toMatchObject({ from: 'n3', to: 'n1', label: 'Retry' });
+
+    // UPDATE_EDGE
+    const updatedEdge = executeCommand(
+      doc,
+      { type: 'UPDATE_EDGE', path: [], edgeId: 'e1', label: 'Proceed' },
+      ids,
+    );
+    expect(updatedEdge.changed).toBe(true);
+    expect(updatedEdge.doc.root.edges[0]?.label).toBe('Proceed');
+    expect(
+      executeCommand(doc, { type: 'UPDATE_EDGE', path: [], edgeId: 'e1', label: '' }, ids).changed,
+    ).toBe(false);
+
+    // FLIP_EDGE succeeds when no reverse exists, fails when reverse exists
+    const flipped = executeCommand(doc, { type: 'FLIP_EDGE', path: [], edgeId: 'e1' }, ids);
+    expect(flipped.changed).toBe(true);
+    expect(flipped.doc.root.edges[0]).toEqual({ id: 'e1', from: 'n2', to: 'n1', label: '' });
+
+    const blockedFlip = executeCommand(
+      secondOut.doc,
+      { type: 'FLIP_EDGE', path: [], edgeId: 'e1' },
+      ids,
+    );
+    expect(blockedFlip.changed).toBe(false);
+    expect(blockedFlip.error).toBeDefined();
+    expect(JSON.stringify(doc)).toBe(before);
+  });
+
+  it('DELETE_SELECTION removes node + incident edges or removes single edge', () => {
+    const doc = makeDoc();
+    const before = JSON.stringify(doc);
+    const ids = createTestIds();
+
+    const delNode = executeCommand(
+      doc,
+      { type: 'DELETE_SELECTION', path: [], selection: { kind: 'node', id: 'n2' } },
+      ids,
+    );
+    expect(delNode.changed).toBe(true);
+    expect(delNode.removedEdgeCount).toBe(2);
+    expect(delNode.doc.root.nodes.map((n) => n.id)).toEqual(['n1', 'n3']);
+    expect(delNode.doc.root.edges).toEqual([]);
+
+    const delEdge = executeCommand(
+      doc,
+      { type: 'DELETE_SELECTION', path: [], selection: { kind: 'edge', id: 'e2' } },
+      ids,
+    );
+    expect(delEdge.changed).toBe(true);
+    expect(delEdge.doc.root.edges.map((e) => e.id)).toEqual(['e1']);
+
+    expect(
+      executeCommand(doc, { type: 'DELETE_SELECTION', path: [], selection: { kind: 'node', id: 'nope' } }, ids).changed,
+    ).toBe(false);
+    expect(JSON.stringify(doc)).toBe(before);
+  });
+
+  it('ENSURE_SUBFLOW and REMOVE_SUBFLOW manage Start/End child layers', () => {
+    const doc = makeDoc();
+    const ids = createTestIds();
+
+    // n1 already has a child -> no-op
+    const existing = executeCommand(
+      doc,
+      { type: 'ENSURE_SUBFLOW', path: [], nodeId: 'n1' },
+      ids,
+    );
+    expect(existing.changed).toBe(false);
+    expect(existing.createdSubflow).toBe(false);
+
+    // n2 has no child -> creates Start and End terminals
+    const created = executeCommand(
+      doc,
+      { type: 'ENSURE_SUBFLOW', path: [], nodeId: 'n2' },
+      ids,
+    );
+    expect(created.changed).toBe(true);
+    expect(created.createdSubflow).toBe(true);
+    expect(created.doc.root.nodes[1]?.child).toEqual({
+      nodes: [
+        makeNode('s1', { type: 'term', label: 'Start', x: 120, y: 160 }),
+        makeNode('e2', { type: 'term', label: 'End', x: 480, y: 160 }),
+      ],
+      edges: [],
+    });
+
+    // REMOVE_SUBFLOW
+    const removed = executeCommand(
+      created.doc,
+      { type: 'REMOVE_SUBFLOW', path: [], nodeId: 'n2' },
+      ids,
+    );
+    expect(removed.changed).toBe(true);
+    expect(removed.doc.root.nodes[1]?.child).toBeNull();
+    expect(
+      executeCommand(removed.doc, { type: 'REMOVE_SUBFLOW', path: [], nodeId: 'n2' }, ids).changed,
+    ).toBe(false);
+  });
+
+  it('SET_LINK and REMOVE_LINK validate target paths and update node links', () => {
+    const doc = makeDoc();
+    const ids = createTestIds();
+    const targetPath: LayerPath = ['n1'];
+
+    const linked = executeCommand(
+      doc,
+      { type: 'SET_LINK', path: [], nodeId: 'n2', targetPath },
+      ids,
+    );
+    expect(linked.changed).toBe(true);
+    expect(linked.doc.root.nodes[1]?.link).toEqual(['n1']);
+
+    // No-op if same link already set
+    expect(
+      executeCommand(linked.doc, { type: 'SET_LINK', path: [], nodeId: 'n2', targetPath }, ids).changed,
+    ).toBe(false);
+
+    // Invalid target path or self-layer link rejected
+    expect(
+      executeCommand(doc, { type: 'SET_LINK', path: [], nodeId: 'n2', targetPath: ['missing'] }, ids).changed,
+    ).toBe(false);
+    expect(
+      executeCommand(doc, { type: 'SET_LINK', path: [], nodeId: 'n2', targetPath: [] }, ids).changed,
+    ).toBe(false);
+
+    const unlinked = executeCommand(
+      linked.doc,
+      { type: 'REMOVE_LINK', path: [], nodeId: 'n2' },
+      ids,
+    );
+    expect(unlinked.changed).toBe(true);
+    expect(unlinked.doc.root.nodes[1]?.link).toBeNull();
+    expect(
+      executeCommand(unlinked.doc, { type: 'REMOVE_LINK', path: [], nodeId: 'n2' }, ids).changed,
+    ).toBe(false);
+  });
+
+  it('RENAME_LAYER, WRAP_IN_PARENT_LAYER, and REPLACE_DOCUMENT work immutably', () => {
+    const doc = makeDoc();
+    const before = JSON.stringify(doc);
+    const ids = createTestIds();
+
+    // Empty name rejected
+    expect(executeCommand(doc, { type: 'RENAME_LAYER', path: [], name: '   ' }, ids).changed).toBe(false);
+
+    // Root rename
+    const renamedRoot = executeCommand(
+      doc,
+      { type: 'RENAME_LAYER', path: [], name: '  New Root  ' },
+      ids,
+    );
+    expect(renamedRoot.changed).toBe(true);
+    expect(renamedRoot.doc.title).toBe('New Root');
+
+    // Nested layer rename
+    const renamedChild = executeCommand(
+      doc,
+      { type: 'RENAME_LAYER', path: ['n1'], name: 'Renamed Layer' },
+      ids,
+    );
+    expect(renamedChild.changed).toBe(true);
+    expect(renamedChild.doc.root.nodes[0]?.label).toBe('Renamed Layer');
+
+    // WRAP_IN_PARENT_LAYER wraps root and prefixes all links across subtree
+    const wrapped = executeCommand(
+      doc,
+      { type: 'WRAP_IN_PARENT_LAYER', title: 'Enterprise Process' },
+      createTestIds(),
+    );
+    expect(wrapped.changed).toBe(true);
+    expect(wrapped.createdNodeId).toBe('parent1');
+    expect(wrapped.doc.title).toBe('Enterprise Process');
+    expect(wrapped.doc.root.nodes).toHaveLength(1);
+    const wrapper = wrapped.doc.root.nodes[0]!;
+    expect(wrapper).toMatchObject({
+      id: 'parent1',
+      type: 'step',
+      label: 'Main Chart',
+      x: 240,
+      y: 180,
+      link: null,
+    });
+    expect(wrapper.child?.nodes[2]?.link).toEqual(['parent1', 'n1']);
+    expect(wrapper.child?.nodes[0]?.child?.nodes[0]?.link).toEqual(['parent1', 'n1']);
+
+    // Empty wrap title rejected
+    expect(
+      executeCommand(doc, { type: 'WRAP_IN_PARENT_LAYER', title: '  ' }, ids).changed,
+    ).toBe(false);
+
+    // REPLACE_DOCUMENT
+    const replacement: FlowDocument = { title: 'Fresh', root: { nodes: [], edges: [] } };
+    const replaced = executeCommand(doc, { type: 'REPLACE_DOCUMENT', doc: replacement }, ids);
+    expect(replaced.changed).toBe(true);
+    expect(replaced.doc).toBe(replacement);
+    expect(JSON.stringify(doc)).toBe(before);
+  });
+});

@@ -1,0 +1,210 @@
+import { defaultNodeRegistry, type NodeTypeRegistry } from './node-registry.js';
+import type { EdgeGeometry, FlowNode, Layer, Point, Rect, Viewport } from './types.js';
+
+const PAIR_CURVE_OFFSET = 34;
+const FIT_MIN_SCALE = 0.3;
+const FIT_MAX_SCALE = 1.25;
+const ZOOM_MIN_SCALE = 0.25;
+const ZOOM_MAX_SCALE = 2.5;
+
+/** Snaps a coordinate value to the nearest grid increment (avoiding negative zero). */
+export function snapToGrid(value: number, gridSize = 20): number {
+  const snapped = Math.round(value / gridSize) * gridSize;
+  return snapped === 0 ? 0 : snapped;
+}
+
+/** Returns the half-width and half-height of a node using the provided registry. */
+export function halfSize(
+  node: FlowNode,
+  registry: NodeTypeRegistry = defaultNodeRegistry,
+): Point {
+  const { width, height } = registry.get(node.type).size;
+  return { x: width / 2, y: height / 2 };
+}
+
+/** Computes the intersection point on a node's boundary facing (targetX, targetY). */
+export function boundaryPoint(
+  node: FlowNode,
+  targetX: number,
+  targetY: number,
+  registry: NodeTypeRegistry = defaultNodeRegistry,
+): Point {
+  return registry.get(node.type).boundaryPoint(node, targetX, targetY);
+}
+
+/** Computes quadratic Bezier endpoints, control point, and midpoint label position for an edge. */
+export function edgeGeometry(
+  from: FlowNode,
+  to: FlowNode,
+  hasReversePair: boolean,
+  registry: NodeTypeRegistry = defaultNodeRegistry,
+): EdgeGeometry {
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  const length = Math.hypot(dx, dy) || 1;
+  const offset = hasReversePair ? PAIR_CURVE_OFFSET : 0;
+  const control: Point = {
+    x: (from.x + to.x) / 2 - (dy / length) * offset,
+    y: (from.y + to.y) / 2 + (dx / length) * offset,
+  };
+  const start = boundaryPoint(from, control.x, control.y, registry);
+  const end = boundaryPoint(to, control.x, control.y, registry);
+  const labelPos: Point = {
+    x: 0.25 * start.x + 0.5 * control.x + 0.25 * end.x,
+    y: 0.25 * start.y + 0.5 * control.y + 0.25 * end.y,
+  };
+  return { start, end, control, labelPos };
+}
+
+/** Word-wraps text to maxChars per line and truncates overflow lines with an ellipsis. */
+export function wrapText(text: string, maxChars: number, maxLines: number): string[] {
+  if (maxLines <= 0) {
+    return [];
+  }
+  const words = text.split(/\s+/).filter(Boolean);
+  const lines: string[] = [];
+  let currentLine = '';
+
+  for (const rawWord of words) {
+    const word = rawWord.length > maxChars ? `${rawWord.slice(0, maxChars - 1)}…` : rawWord;
+    const candidate = currentLine ? `${currentLine} ${word}` : word;
+    if (candidate.length <= maxChars) {
+      currentLine = candidate;
+    } else {
+      if (currentLine) {
+        lines.push(currentLine);
+      }
+      currentLine = word;
+    }
+  }
+  if (currentLine) {
+    lines.push(currentLine);
+  }
+
+  if (lines.length > maxLines) {
+    lines.length = maxLines;
+    const lastLine = lines[maxLines - 1];
+    if (lastLine !== undefined) {
+      const trimmed = lastLine.slice(0, Math.max(1, lastLine.length - 1)).replace(/[\s.,;:…]+$/, '');
+      lines[maxLines - 1] = `${trimmed}…`;
+    }
+  }
+  return lines;
+}
+
+/** Finds the topmost node in draw order hit at (x, y), optionally skipping one node ID. */
+export function hitTestLayer(
+  layer: Layer,
+  x: number,
+  y: number,
+  skipNodeId?: string,
+  registry: NodeTypeRegistry = defaultNodeRegistry,
+): FlowNode | null {
+  for (let index = layer.nodes.length - 1; index >= 0; index -= 1) {
+    const node = layer.nodes[index];
+    if (!node || node.id === skipNodeId) {
+      continue;
+    }
+    if (registry.get(node.type).hitTest(node, x, y)) {
+      return node;
+    }
+  }
+  return null;
+}
+
+/** Computes the default placement coordinates for a node nested into a layer. */
+export function findDropSpot(layer: Layer): Point {
+  if (layer.nodes.length === 0) {
+    return { x: 240, y: 200 };
+  }
+  let minX = Number.POSITIVE_INFINITY;
+  let maxY = Number.NEGATIVE_INFINITY;
+  for (const node of layer.nodes) {
+    minX = Math.min(minX, node.x);
+    maxY = Math.max(maxY, node.y);
+  }
+  return {
+    x: snapToGrid(minX),
+    y: snapToGrid(maxY + 140),
+  };
+}
+
+/** Computes a centered viewport transform fitting all nodes in a layer within viewportRect. */
+export function fitViewport(
+  layer: Layer,
+  viewportRect: Rect,
+  registry: NodeTypeRegistry = defaultNodeRegistry,
+): Viewport {
+  if (layer.nodes.length === 0 || viewportRect.width < 10) {
+    return {
+      x: (viewportRect.width || 600) / 2,
+      y: (viewportRect.height || 400) / 2,
+      k: 1,
+    };
+  }
+
+  let minX = Number.POSITIVE_INFINITY;
+  let minY = Number.POSITIVE_INFINITY;
+  let maxX = Number.NEGATIVE_INFINITY;
+  let maxY = Number.NEGATIVE_INFINITY;
+
+  for (const node of layer.nodes) {
+    const half = halfSize(node, registry);
+    minX = Math.min(minX, node.x - half.x - 14);
+    maxX = Math.max(maxX, node.x + half.x + 14);
+    minY = Math.min(minY, node.y - half.y - 14);
+    maxY = Math.max(maxY, node.y + half.y + 34);
+  }
+
+  const boundsWidth = maxX - minX;
+  const boundsHeight = maxY - minY;
+  const rawScale = Math.min(
+    (viewportRect.width - 60) / boundsWidth,
+    (viewportRect.height - 130) / boundsHeight,
+  );
+  const scale = Math.min(FIT_MAX_SCALE, Math.max(FIT_MIN_SCALE, rawScale));
+
+  return {
+    x: (viewportRect.width - boundsWidth * scale) / 2 - minX * scale,
+    y: (viewportRect.height - 130 - boundsHeight * scale) / 2 - minY * scale + 16,
+    k: scale,
+  };
+}
+
+/** Converts client pointer coordinates to world coordinates given the SVG rect origin and viewport. */
+export function screenToWorld(
+  clientX: number,
+  clientY: number,
+  rectLeft: number,
+  rectTop: number,
+  view: Viewport,
+): Point {
+  return {
+    x: (clientX - rectLeft - view.x) / view.k,
+    y: (clientY - rectTop - view.y) / view.k,
+  };
+}
+
+/** Converts world coordinates to viewport-local screen coordinates. */
+export function worldToScreen(worldX: number, worldY: number, view: Viewport): Point {
+  return {
+    x: view.x + worldX * view.k,
+    y: view.y + worldY * view.k,
+  };
+}
+
+/** Returns a new viewport zoomed by factor around (pointerX, pointerY), preserving world point under cursor. */
+export function zoomViewportAt(
+  view: Viewport,
+  pointerX: number,
+  pointerY: number,
+  factor: number,
+): Viewport {
+  const nextScale = Math.min(ZOOM_MAX_SCALE, Math.max(ZOOM_MIN_SCALE, view.k * factor));
+  const ratio = nextScale / view.k;
+  return {
+    x: pointerX - (pointerX - view.x) * ratio,
+    y: pointerY - (pointerY - view.y) * ratio,
+    k: nextScale,
+  };
+}

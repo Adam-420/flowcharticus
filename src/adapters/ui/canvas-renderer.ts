@@ -1,0 +1,579 @@
+import {
+  IDLE_INTERACTION,
+  transitionInteraction,
+  type InteractionContext,
+  type InteractionEffect,
+  type InteractionState,
+} from '../../application/interaction.js';
+import type { MotionPreferencePort } from '../../application/ports.js';
+import type { AppStore } from '../../application/store.js';
+import {
+  boundaryPoint,
+  edgeGeometry,
+  screenToWorld,
+  snapToGrid,
+  wrapText,
+  zoomViewportAt,
+} from '../../domain/geometry.js';
+import { defaultNodeRegistry, type NodeTypeRegistry } from '../../domain/node-registry.js';
+import { findNode, getLayerNames } from '../../domain/tree.js';
+import type { FlowNode, Point, Rect, Viewport } from '../../domain/types.js';
+import { escapeHtml } from './dom-utils.js';
+import type { ToastController } from './toast.js';
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+export interface CanvasCallbacks {
+  readonly onEnterNode: (nodeId: string) => void;
+  readonly onFollowLink: (nodeId: string) => void;
+  readonly onViewApplied: () => void;
+  readonly onNodeCreated?: () => void;
+}
+
+export class CanvasRenderer {
+  private readonly svgEl: SVGSVGElement;
+  private readonly store: AppStore;
+  private readonly toast: ToastController;
+  private readonly motion: MotionPreferencePort;
+  private readonly registry: NodeTypeRegistry;
+  private readonly callbacks: CanvasCallbacks;
+
+  private interaction: InteractionState = IDLE_INTERACTION;
+  private dragUndoArmed = false;
+
+  constructor(
+    svgEl: SVGSVGElement,
+    store: AppStore,
+    toast: ToastController,
+    motion: MotionPreferencePort,
+    callbacks: CanvasCallbacks,
+    registry: NodeTypeRegistry = defaultNodeRegistry,
+  ) {
+    this.svgEl = svgEl;
+    this.store = store;
+    this.toast = toast;
+    this.motion = motion;
+    this.callbacks = callbacks;
+    this.registry = registry;
+    this.bindEvents();
+  }
+
+  getViewportRect(): Rect {
+    const rect = this.svgEl.getBoundingClientRect();
+    return { width: rect.width, height: rect.height };
+  }
+
+  render(): void {
+    const state = this.store.getState();
+    const { layer } = this.store.getCurrentLayer();
+    const nodeById = new Map<string, FlowNode>();
+    for (const node of layer.nodes) {
+      nodeById.set(node.id, node);
+    }
+
+    const view = this.store.getView(this.getViewportRect());
+    let html =
+      `<defs>` +
+      `<marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="mk" d="M0 0L10 5L0 10z"/></marker>` +
+      `<marker id="ah-s" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path class="mk-s" d="M0 0L10 5L0 10z"/></marker>` +
+      `</defs>` +
+      `<g id="world" transform="translate(${view.x} ${view.y}) scale(${view.k})">`;
+
+    for (const edge of layer.edges) {
+      const fromNode = nodeById.get(edge.from);
+      const toNode = nodeById.get(edge.to);
+      if (!fromNode || !toNode) continue;
+
+      const hasReverse = layer.edges.some((other) => other.from === edge.to && other.to === edge.from);
+      const geom = edgeGeometry(fromNode, toNode, hasReverse, this.registry);
+      const d = `M${geom.start.x} ${geom.start.y}Q${geom.control.x} ${geom.control.y} ${geom.end.x} ${geom.end.y}`;
+      const isSelected = state.selection?.kind === 'edge' && state.selection.id === edge.id;
+
+      html +=
+        `<g class="edge${isSelected ? ' sel' : ''}" data-id="${escapeHtml(edge.id)}" data-from="${escapeHtml(edge.from)}" data-to="${escapeHtml(edge.to)}">` +
+        `<path class="hit" d="${d}"/>` +
+        `<path class="line" d="${d}" marker-end="url(#${isSelected ? 'ah-s' : 'ah'})"/>` +
+        (edge.label
+          ? `<text class="elabel" x="${geom.labelPos.x}" y="${geom.labelPos.y}">${escapeHtml(edge.label)}</text>`
+          : '') +
+        `</g>`;
+    }
+
+    for (const node of layer.nodes) {
+      html += this.renderNodeSvg(node);
+    }
+
+    html += `</g>`;
+    this.svgEl.innerHTML = html;
+    this.applyView(view);
+  }
+
+  applyView(view?: Viewport): void {
+    const v = view ?? this.store.getView(this.getViewportRect());
+    const world = this.svgEl.querySelector<SVGGElement>('#world');
+    if (world) {
+      world.setAttribute('transform', `translate(${v.x} ${v.y}) scale(${v.k})`);
+    }
+    this.svgEl.style.backgroundSize = `${24 * v.k}px ${24 * v.k}px`;
+    this.svgEl.style.backgroundPosition = `${v.x}px ${v.y}px`;
+    this.callbacks.onViewApplied();
+  }
+
+  flash(kind: 'in' | 'out', originX: number, originY: number): void {
+    if (this.motion.prefersReducedMotion() || typeof this.svgEl.animate !== 'function') {
+      return;
+    }
+    this.svgEl.style.transformOrigin = `${originX}px ${originY}px`;
+    this.svgEl.animate(
+      kind === 'in'
+        ? [
+            { opacity: 0, transform: 'scale(.8)' },
+            { opacity: 1, transform: 'scale(1)' },
+          ]
+        : [
+            { opacity: 0, transform: 'scale(1.08)' },
+            { opacity: 1, transform: 'scale(1)' },
+          ],
+      { duration: 240, easing: 'ease-out' },
+    );
+  }
+
+  zoomAtCenter(factor: number): void {
+    const rect = this.svgEl.getBoundingClientRect();
+    const view = this.store.getView(this.getViewportRect());
+    const next = zoomViewportAt(view, rect.width / 2, rect.height / 2, factor);
+    this.store.setView(next);
+  }
+
+  fitCurrentView(): void {
+    const fitted = this.store.resetCurrentView(this.getViewportRect());
+    this.applyView(fitted);
+  }
+
+  /** O(1) incremental DOM update during node drag — avoids full svg.innerHTML teardown at 60fps. */
+  private previewNodePosition(nodeId: string, pos: Point): void {
+    const nodeEl = this.svgEl.querySelector<SVGGElement>(`.node[data-id="${CSS.escape(nodeId)}"]`);
+    if (nodeEl) {
+      nodeEl.setAttribute('transform', `translate(${pos.x} ${pos.y})`);
+    }
+
+    const { layer } = this.store.getCurrentLayer();
+    const nodeById = new Map<string, FlowNode>();
+    for (const node of layer.nodes) {
+      nodeById.set(node.id, node.id === nodeId ? { ...node, x: pos.x, y: pos.y } : node);
+    }
+
+    for (const edge of layer.edges) {
+      if (edge.from !== nodeId && edge.to !== nodeId) continue;
+      const fromNode = nodeById.get(edge.from);
+      const toNode = nodeById.get(edge.to);
+      if (!fromNode || !toNode) continue;
+
+      const edgeEl = this.svgEl.querySelector<SVGGElement>(`.edge[data-id="${CSS.escape(edge.id)}"]`);
+      if (!edgeEl) continue;
+
+      const hasReverse = layer.edges.some((other) => other.from === edge.to && other.to === edge.from);
+      const geom = edgeGeometry(fromNode, toNode, hasReverse, this.registry);
+      const d = `M${geom.start.x} ${geom.start.y}Q${geom.control.x} ${geom.control.y} ${geom.end.x} ${geom.end.y}`;
+
+      const hitPath = edgeEl.querySelector<SVGPathElement>('.hit');
+      const linePath = edgeEl.querySelector<SVGPathElement>('.line');
+      const labelEl = edgeEl.querySelector<SVGTextElement>('.elabel');
+      hitPath?.setAttribute('d', d);
+      linePath?.setAttribute('d', d);
+      if (labelEl) {
+        labelEl.setAttribute('x', String(geom.labelPos.x));
+        labelEl.setAttribute('y', String(geom.labelPos.y));
+      }
+    }
+  }
+
+  /** O(1) incremental DOM update during edge connection drag. */
+  private previewConnection(fromNodeId: string, toPoint: Point, hoverNodeId: string | null): void {
+    const world = this.svgEl.querySelector<SVGGElement>('#world');
+    const { layer } = this.store.getCurrentLayer();
+    const fromNode = findNode(layer, fromNodeId);
+    if (!world || !fromNode) return;
+
+    const start = boundaryPoint(fromNode, toPoint.x, toPoint.y, this.registry);
+    let tmp = world.querySelector<SVGPathElement>('path.tmp');
+    if (!tmp) {
+      tmp = document.createElementNS(SVG_NS, 'path');
+      tmp.setAttribute('class', 'tmp');
+      world.appendChild(tmp);
+    }
+    tmp.setAttribute('d', `M${start.x} ${start.y}L${toPoint.x} ${toPoint.y}`);
+
+    for (const el of Array.from(this.svgEl.querySelectorAll('.node.target'))) {
+      el.classList.remove('target');
+    }
+    if (hoverNodeId && hoverNodeId !== fromNodeId) {
+      this.svgEl
+        .querySelector(`.node[data-id="${CSS.escape(hoverNodeId)}"]`)
+        ?.classList.add('target');
+    }
+  }
+
+  private clearConnectionPreview(): void {
+    this.svgEl.querySelector('path.tmp')?.remove();
+    for (const el of Array.from(this.svgEl.querySelectorAll('.node.target'))) {
+      el.classList.remove('target');
+    }
+  }
+
+  private updateDropHighlight(targetNodeId: string | null): void {
+    for (const el of Array.from(this.svgEl.querySelectorAll('.node.drop'))) {
+      el.classList.remove('drop');
+    }
+    if (targetNodeId) {
+      this.svgEl
+        .querySelector(`.node[data-id="${CSS.escape(targetNodeId)}"]`)
+        ?.classList.add('drop');
+    }
+  }
+
+  private renderNodeSvg(node: FlowNode): string {
+    const state = this.store.getState();
+    const spec = this.registry.get(node.type);
+    const { height } = spec.size;
+    const hasChild = node.child !== null;
+    const lines = wrapText(node.label || 'Untitled', spec.maxCharsPerLine, 3);
+    const isSelected = state.selection?.kind === 'node' && state.selection.id === node.id;
+
+    let out = `<g class="node t-${escapeHtml(spec.id)}${isSelected ? ' sel' : ''}" data-id="${escapeHtml(node.id)}" transform="translate(${node.x} ${node.y})">`;
+
+    if (hasChild) {
+      const shapeMarkup = spec.renderShapeSvg(spec.size);
+      out += `<g class="stack" transform="translate(10 10)">${shapeMarkup}</g>`;
+      out += `<g class="stack" transform="translate(5 5)">${shapeMarkup}</g>`;
+    }
+
+    out += `<g class="shape">${spec.renderShapeSvg(spec.size)}</g>`;
+    out +=
+      `<text class="label${node.label ? '' : ' empty'}" text-anchor="middle">` +
+      lines
+        .map(
+          (line, idx) =>
+            `<tspan x="0" y="${(idx - (lines.length - 1) / 2) * 16}">${escapeHtml(line)}</tspan>`,
+        )
+        .join('') +
+      `</text>`;
+
+    if (node.who) {
+      const whoText = node.who.length > 28 ? `${node.who.slice(0, 27)}\u2026` : node.who;
+      out += `<text class="who" text-anchor="middle" x="0" y="${height / 2 + (hasChild ? 24 : 15)}">${escapeHtml(whoText)}</text>`;
+    }
+
+    if (node.note.trim().length > 0) {
+      const infoPos = spec.infoBadgePos(spec.size);
+      const lockedHere = state.tooltip?.locked && state.tooltip.nodeId === node.id;
+      out += `<g class="info${lockedHere ? ' on' : ''}" transform="translate(${infoPos.x} ${infoPos.y})"><circle r="10"/><text text-anchor="middle" y="1">i</text></g>`;
+    }
+
+    if (node.link !== null) {
+      const linkPos = spec.linkBadgePos(spec.size);
+      const names = getLayerNames(state.doc, node.link);
+      const tipText = names ? `Go to: ${names.join(' \u203a ')}` : 'Link target no longer exists';
+      out += `<g class="lnk${names ? '' : ' bad'}" transform="translate(${linkPos.x} ${linkPos.y})"><title>${escapeHtml(tipText)}</title><circle r="10"/><text text-anchor="middle" y="1">\u2197</text></g>`;
+    }
+
+    if (hasChild && node.child) {
+      const badgePos = spec.subflowBadgePos(spec.size);
+      const count = node.child.nodes.length;
+      out += `<g class="badge" transform="translate(${badgePos.x} ${badgePos.y})"><title>Open sub-flow (${count} steps)</title><rect x="-23" y="-10" width="46" height="20" rx="10"/><text text-anchor="middle" dominant-baseline="central" y="1">\u25b8 ${count}</text></g>`;
+    }
+
+    if (state.mode === 'edit') {
+      out += `<circle class="handle" cx="0" cy="${height / 2}" r="6.5"><title>Drag to connect</title></circle>`;
+    }
+
+    return `${out}</g>`;
+  }
+
+  private getInteractionContext(): InteractionContext {
+    const rect = this.svgEl.getBoundingClientRect();
+    return {
+      layer: this.store.getCurrentLayer().layer,
+      view: this.store.getView(this.getViewportRect()),
+      rectOrigin: { x: rect.left, y: rect.top },
+      mode: this.store.getState().mode,
+      registry: this.registry,
+    };
+  }
+
+  private applyEffects(effects: readonly InteractionEffect[]): void {
+    const state = this.store.getState();
+    for (const effect of effects) {
+      switch (effect.type) {
+        case 'select':
+          this.store.select(effect.selection);
+          break;
+        case 'beginUndoSnapshot':
+          this.dragUndoArmed = true;
+          break;
+        case 'previewNodePosition':
+          this.previewNodePosition(effect.nodeId, effect.pos);
+          break;
+        case 'previewConnection':
+          this.previewConnection(effect.fromNodeId, effect.toPoint, effect.hoverNodeId);
+          break;
+        case 'clearConnectionPreview':
+          this.clearConnectionPreview();
+          break;
+        case 'updateDropHighlight':
+          this.updateDropHighlight(effect.targetNodeId);
+          break;
+        case 'commitMove':
+          this.store.dispatch(
+            { type: 'MOVE_NODE', path: state.path, nodeId: effect.nodeId, x: effect.x, y: effect.y },
+            { recordUndo: this.dragUndoArmed, saveMode: 'immediate' },
+          );
+          this.dragUndoArmed = false;
+          break;
+        case 'commitDropInto': {
+          const layer = this.store.getCurrentLayer().layer;
+          const movedNode = findNode(layer, effect.nodeId);
+          const targetNode = findNode(layer, effect.targetNodeId);
+          const result = this.store.dispatch(
+            {
+              type: 'DROP_NODE_INTO',
+              path: state.path,
+              nodeId: effect.nodeId,
+              targetNodeId: effect.targetNodeId,
+            },
+            { recordUndo: this.dragUndoArmed, saveMode: 'immediate' },
+          );
+          this.dragUndoArmed = false;
+          if (result.changed && movedNode && targetNode) {
+            const cut = result.removedEdgeCount ?? 0;
+            this.toast.show(
+              `Moved \u201c${movedNode.label || 'Untitled'}\u201d into \u201c${targetNode.label || 'Untitled'}\u201d` +
+                (result.createdSubflow ? ' (new sub-flow)' : '') +
+                (cut > 0 ? `; ${cut} connection${cut === 1 ? '' : 's'} removed` : ''),
+              4200,
+            );
+          }
+          break;
+        }
+        case 'commitAddEdge':
+          this.store.dispatch({
+            type: 'ADD_EDGE',
+            path: state.path,
+            from: effect.from,
+            to: effect.to,
+          });
+          break;
+        case 'commitAddConnectedNode': {
+          const result = this.store.dispatch({
+            type: 'ADD_CONNECTED_NODE',
+            path: state.path,
+            fromNodeId: effect.fromNodeId,
+            nodeType: 'step',
+            x: effect.x,
+            y: effect.y,
+          });
+          if (result.changed) {
+            this.callbacks.onNodeCreated?.();
+          }
+          break;
+        }
+        case 'updatePan':
+          this.store.setView(effect.view);
+          break;
+        case 'showToast':
+          this.toast.show(effect.message, effect.durationMs ?? 60_000);
+          break;
+        case 'hideToast':
+          this.toast.hide();
+          break;
+        case 'renderCanvas':
+          this.render();
+          break;
+      }
+    }
+  }
+
+  private startPointerTracking(): void {
+    const onMove = (moveEv: PointerEvent) => {
+      const next = transitionInteraction(
+        this.interaction,
+        { type: 'pointer-move', client: { x: moveEv.clientX, y: moveEv.clientY } },
+        this.getInteractionContext(),
+      );
+      this.interaction = next.state;
+      this.applyEffects(next.effects);
+    };
+
+    const onUp = (upEv: PointerEvent) => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onCancel);
+      const next = transitionInteraction(
+        this.interaction,
+        { type: 'pointer-up', client: { x: upEv.clientX, y: upEv.clientY } },
+        this.getInteractionContext(),
+      );
+      this.interaction = next.state;
+      this.applyEffects(next.effects);
+    };
+
+    const onCancel = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onCancel);
+      const next = transitionInteraction(
+        this.interaction,
+        { type: 'cancel' },
+        this.getInteractionContext(),
+      );
+      this.interaction = next.state;
+      this.dragUndoArmed = false;
+      this.applyEffects(next.effects);
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onCancel);
+  }
+
+  private bindEvents(): void {
+    this.svgEl.addEventListener('pointerdown', (event) => {
+      if (event.button !== 0) return;
+      const target = event.target as Element | null;
+      if (!target) return;
+
+      const nodeEl = target.closest<HTMLElement>('.node');
+      const edgeEl = target.closest<HTMLElement>('.edge');
+
+      if (nodeEl?.dataset.id && target.closest('.badge')) {
+        this.callbacks.onEnterNode(nodeEl.dataset.id);
+        return;
+      }
+      if (nodeEl?.dataset.id && target.closest('.lnk')) {
+        this.callbacks.onFollowLink(nodeEl.dataset.id);
+        return;
+      }
+      if (nodeEl?.dataset.id && target.closest('.info')) {
+        const tip = this.store.getState().tooltip;
+        if (tip?.locked && tip.nodeId === nodeEl.dataset.id) {
+          this.store.hideTooltip();
+        } else {
+          this.store.showTooltip(nodeEl.dataset.id, true);
+        }
+        return;
+      }
+
+      const tip = this.store.getState().tooltip;
+      if (tip && !tip.locked) {
+        this.store.hideTooltip();
+      }
+
+      const client: Point = { x: event.clientX, y: event.clientY };
+
+      if (nodeEl?.dataset.id && target.closest('.handle')) {
+        const next = transitionInteraction(
+          IDLE_INTERACTION,
+          { type: 'handle-down', fromNodeId: nodeEl.dataset.id, client },
+          this.getInteractionContext(),
+        );
+        this.interaction = next.state;
+        this.applyEffects(next.effects);
+        if (this.interaction.kind !== 'idle') {
+          this.startPointerTracking();
+        }
+        return;
+      }
+
+      if (nodeEl?.dataset.id) {
+        const next = transitionInteraction(
+          IDLE_INTERACTION,
+          { type: 'node-down', nodeId: nodeEl.dataset.id, client },
+          this.getInteractionContext(),
+        );
+        this.interaction = next.state;
+        this.applyEffects(next.effects);
+        if (this.interaction.kind !== 'idle') {
+          this.startPointerTracking();
+        }
+        return;
+      }
+
+      if (edgeEl?.dataset.id) {
+        this.store.select({ kind: 'edge', id: edgeEl.dataset.id });
+        return;
+      }
+
+      if (tip?.locked) {
+        this.store.hideTooltip();
+      }
+
+      const next = transitionInteraction(
+        IDLE_INTERACTION,
+        { type: 'canvas-down', client },
+        this.getInteractionContext(),
+      );
+      this.interaction = next.state;
+      this.applyEffects(next.effects);
+      this.startPointerTracking();
+    });
+
+    this.svgEl.addEventListener('pointerover', (event) => {
+      const tip = this.store.getState().tooltip;
+      if (event.pointerType === 'touch' || tip?.locked) return;
+      const infoEl = (event.target as Element | null)?.closest('.info');
+      const nodeEl = infoEl?.closest<HTMLElement>('.node');
+      if (nodeEl?.dataset.id) {
+        this.store.showTooltip(nodeEl.dataset.id, false);
+      }
+    });
+
+    this.svgEl.addEventListener('pointerout', (event) => {
+      const tip = this.store.getState().tooltip;
+      if (tip && !tip.locked && (event.target as Element | null)?.closest('.info')) {
+        this.store.hideTooltip();
+      }
+    });
+
+    this.svgEl.addEventListener('dblclick', (event) => {
+      const target = event.target as Element | null;
+      const nodeEl = target?.closest<HTMLElement>('.node');
+      if (nodeEl?.dataset.id) {
+        this.callbacks.onEnterNode(nodeEl.dataset.id);
+        return;
+      }
+      if (this.store.getState().mode !== 'edit' || target?.closest('.edge')) {
+        return;
+      }
+      const rect = this.svgEl.getBoundingClientRect();
+      const view = this.store.getView(this.getViewportRect());
+      const world = screenToWorld(event.clientX, event.clientY, rect.left, rect.top, view);
+      const result = this.store.dispatch({
+        type: 'ADD_NODE',
+        path: this.store.getState().path,
+        nodeType: 'step',
+        x: snapToGrid(world.x),
+        y: snapToGrid(world.y),
+      });
+      if (result.changed) {
+        this.callbacks.onNodeCreated?.();
+      }
+    });
+
+    this.svgEl.addEventListener(
+      'wheel',
+      (event) => {
+        event.preventDefault();
+        const rect = this.svgEl.getBoundingClientRect();
+        const view = this.store.getView(this.getViewportRect());
+        const next = zoomViewportAt(
+          view,
+          event.clientX - rect.left,
+          event.clientY - rect.top,
+          Math.exp(-event.deltaY * 0.0015),
+        );
+        this.store.setView(next);
+      },
+      { passive: false },
+    );
+  }
+}

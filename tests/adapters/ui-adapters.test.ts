@@ -1,0 +1,1028 @@
+// @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type {
+  ClipboardPort,
+  ClockPort,
+  FileTransferPort,
+  MotionPreferencePort,
+} from '../../src/application/ports.js';
+import { AppStore } from '../../src/application/store.js';
+import { SequenceIdGenerator } from '../../src/adapters/browser/browser-ports.js';
+import { InMemoryStorageAdapter } from '../../src/adapters/storage/memory-storage.js';
+import { AppShell } from '../../src/adapters/ui/app-shell.js';
+import { BrowserDialogAdapter } from '../../src/adapters/ui/dialog-adapter.js';
+import { armConfirmButton, escapeHtml, requireElement } from '../../src/adapters/ui/dom-utils.js';
+import { ToastController } from '../../src/adapters/ui/toast.js';
+import { createSeedDocument, serializeDocument } from '../../src/domain/codec.js';
+import { defaultNodeRegistry } from '../../src/domain/node-registry.js';
+import type { FlowDocument } from '../../src/domain/types.js';
+
+class FakeClock implements ClockPort {
+  private currentTime = 0;
+  private nextId = 1;
+  private readonly timers = new Map<number, { readonly fireAt: number; readonly fn: () => void }>();
+
+  now(): number {
+    return this.currentTime;
+  }
+
+  setTimeout(fn: () => void, ms: number): number {
+    const id = this.nextId;
+    this.nextId += 1;
+    this.timers.set(id, { fireAt: this.currentTime + ms, fn });
+    return id;
+  }
+
+  clearTimeout(id: number): void {
+    this.timers.delete(id);
+  }
+
+  advanceBy(ms: number): void {
+    this.currentTime += ms;
+    const ready = Array.from(this.timers.entries())
+      .filter(([, timer]) => timer.fireAt <= this.currentTime)
+      .sort((a, b) => a[1].fireAt - b[1].fireAt);
+    for (const [id, timer] of ready) {
+      if (this.timers.has(id)) {
+        this.timers.delete(id);
+        timer.fn();
+      }
+    }
+  }
+}
+
+interface MockClipboard extends ClipboardPort {
+  readonly copied: string[];
+  shouldSucceed: boolean;
+}
+
+interface MockFileTransfer extends FileTransferPort {
+  readonly downloads: Array<{ readonly filename: string; readonly content: string }>;
+}
+
+interface TestHarness {
+  readonly storage: InMemoryStorageAdapter;
+  readonly ids: SequenceIdGenerator;
+  readonly clock: FakeClock;
+  readonly clipboard: MockClipboard;
+  readonly fileTransfer: MockFileTransfer;
+  readonly store: AppStore;
+  readonly shell: AppShell;
+}
+
+function loadBodyHtmlFromIndex(): string {
+  const html = readFileSync('index.html', 'utf8');
+  const match = html.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
+  if (!match?.[1]) {
+    throw new Error('Could not extract <body> from index.html');
+  }
+  return match[1].replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '');
+}
+
+const INDEX_BODY_HTML = loadBodyHtmlFromIndex();
+
+function makeRect(left = 0, top = 0, width = 800, height = 600): DOMRect {
+  return {
+    left,
+    top,
+    width,
+    height,
+    right: left + width,
+    bottom: top + height,
+    x: left,
+    y: top,
+    toJSON: () => ({}),
+  };
+}
+
+function createPointerEvent(
+  type: string,
+  init: {
+    clientX?: number;
+    clientY?: number;
+    button?: number;
+    pointerType?: string;
+  } = {},
+): Event {
+  const event = new MouseEvent(type, {
+    bubbles: true,
+    cancelable: true,
+    button: init.button ?? 0,
+    clientX: init.clientX ?? 0,
+    clientY: init.clientY ?? 0,
+  });
+  Object.defineProperty(event, 'pointerType', {
+    value: init.pointerType ?? 'mouse',
+    configurable: true,
+  });
+  return event;
+}
+
+function createHarness(options: {
+  initialDocument?: FlowDocument | null;
+  prefersReducedMotion?: boolean;
+} = {}): TestHarness {
+  const ids = new SequenceIdGenerator();
+  const initialDocument =
+    options.initialDocument === undefined ? createSeedDocument(ids) : options.initialDocument;
+  const storage = new InMemoryStorageAdapter({ initialDocument });
+  const clock = new FakeClock();
+  const clipboard: MockClipboard = {
+    copied: [],
+    shouldSucceed: true,
+    async copyText(text: string): Promise<boolean> {
+      this.copied.push(text);
+      return this.shouldSucceed;
+    },
+  };
+  const fileTransfer: MockFileTransfer = {
+    downloads: [],
+    downloadJson(filename: string, content: string): void {
+      this.downloads.push({ filename, content });
+    },
+  };
+  const motion: MotionPreferencePort = {
+    prefersReducedMotion: () => options.prefersReducedMotion ?? true,
+  };
+  const store = new AppStore({ storage, ids, clock });
+  const shell = new AppShell({
+    doc: document,
+    store,
+    storage,
+    ids,
+    clock,
+    clipboard,
+    fileTransfer,
+    motion,
+  });
+  return { storage, ids, clock, clipboard, fileTransfer, store, shell };
+}
+
+function queryRequired<T extends Element>(selector: string): T {
+  const el = document.querySelector<T>(selector);
+  if (!el) {
+    throw new Error(`Expected element matching "${selector}"`);
+  }
+  return el;
+}
+
+function setInputValue(el: HTMLInputElement | HTMLTextAreaElement, value: string): void {
+  el.value = value;
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+function pressKey(
+  key: string,
+  options: {
+    ctrlKey?: boolean;
+    metaKey?: boolean;
+    shiftKey?: boolean;
+    altKey?: boolean;
+    target?: EventTarget;
+  } = {},
+): void {
+  const event = new KeyboardEvent('keydown', {
+    key,
+    ctrlKey: options.ctrlKey ?? false,
+    metaKey: options.metaKey ?? false,
+    shiftKey: options.shiftKey ?? false,
+    altKey: options.altKey ?? false,
+    bubbles: true,
+    cancelable: true,
+  });
+  (options.target ?? document.body).dispatchEvent(event);
+}
+
+describe('UI adapters integration (jsdom)', () => {
+  const registeredWindowListeners: Array<{
+    readonly type: string;
+    readonly listener: EventListenerOrEventListenerObject;
+    readonly options: boolean | AddEventListenerOptions | undefined;
+  }> = [];
+  const origWindowAdd = window.addEventListener.bind(window);
+  const origWindowRemove = window.removeEventListener.bind(window);
+
+  beforeAll(() => {
+    if (typeof globalThis.CSS === 'undefined') {
+      Object.defineProperty(globalThis, 'CSS', {
+        value: { escape: (value: string) => value },
+        configurable: true,
+        writable: true,
+      });
+    } else if (typeof globalThis.CSS.escape !== 'function') {
+      globalThis.CSS.escape = (value: string) => value;
+    }
+
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback): number => {
+      cb(0);
+      return 1;
+    });
+
+    if (typeof SVGSVGElement !== 'undefined') {
+      SVGSVGElement.prototype.getBoundingClientRect = () => makeRect(0, 0, 800, 600);
+    }
+  });
+
+  beforeEach(() => {
+    document.body.innerHTML = INDEX_BODY_HTML;
+    delete document.documentElement.dataset.theme;
+    delete document.documentElement.dataset.outline;
+    delete document.documentElement.dataset.side;
+    delete document.body.dataset.mode;
+
+    window.addEventListener = ((
+      type: string,
+      listener: EventListenerOrEventListenerObject,
+      options?: boolean | AddEventListenerOptions,
+    ) => {
+      registeredWindowListeners.push({ type, listener, options });
+      origWindowAdd(type, listener, options);
+    }) as typeof window.addEventListener;
+  });
+
+  afterEach(() => {
+    window.addEventListener = origWindowAdd;
+    for (const entry of registeredWindowListeners.splice(0)) {
+      origWindowRemove(entry.type, entry.listener, entry.options);
+    }
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  describe('1. AppShell.start() bootstrap and initial render', () => {
+    it('boots into present mode, builds toolbar from NodeTypeRegistry, and renders outline, crumbs, SVG, and sidebar overview', async () => {
+      const { shell, store } = createHarness();
+      await shell.start();
+
+      expect(store.getState().mode).toBe('present');
+      expect(document.body.dataset.mode).toBe('present');
+      expect(queryRequired('#m-present').getAttribute('aria-pressed')).toBe('true');
+      expect(queryRequired('#m-edit').getAttribute('aria-pressed')).toBe('false');
+      expect(document.getElementById('splash')).toBeNull();
+
+      const toolbarButtons = Array.from(document.querySelectorAll<HTMLElement>('#toolbar [data-add]'));
+      expect(toolbarButtons.map((btn) => btn.dataset.add)).toEqual(
+        defaultNodeRegistry.list().map((spec) => spec.id),
+      );
+
+      expect(document.querySelectorAll('#outline .tree-row').length).toBeGreaterThan(1);
+      expect(queryRequired('#crumbs').textContent).toContain('Example: sample lifecycle');
+      expect(document.querySelectorAll('#svg .node').length).toBe(8);
+      expect(document.querySelectorAll('#svg .edge').length).toBe(8);
+
+      const sideText = queryRequired('#side').textContent ?? '';
+      expect(sideText).toContain('This chart');
+      expect(sideText).toContain('Example: sample lifecycle');
+      expect(sideText).toContain('8');
+
+      const titleInput = queryRequired<HTMLInputElement>('#title');
+      expect(titleInput.value).toBe('Example: sample lifecycle');
+      expect(titleInput.readOnly).toBe(true);
+    });
+  });
+
+  describe('2. Mode switching and adding nodes from toolbar', () => {
+    it('switches between edit and present modes and adds a step via toolbar button', async () => {
+      const { shell, store } = createHarness();
+      await shell.start();
+
+      queryRequired<HTMLButtonElement>('#m-edit').click();
+      expect(store.getState().mode).toBe('edit');
+      expect(document.body.dataset.mode).toBe('edit');
+      expect(queryRequired('#m-edit').getAttribute('aria-pressed')).toBe('true');
+      expect(queryRequired<HTMLInputElement>('#title').readOnly).toBe(false);
+
+      const initialCount = document.querySelectorAll('#svg .node').length;
+      queryRequired<HTMLButtonElement>('#toolbar [data-add="step"]').click();
+
+      expect(document.querySelectorAll('#svg .node').length).toBe(initialCount + 1);
+      expect(store.getState().selection?.kind).toBe('node');
+
+      const labelField = queryRequired<HTMLTextAreaElement>('#f-label');
+      expect(document.activeElement).toBe(labelField);
+      expect(queryRequired<HTMLSelectElement>('#f-type').value).toBe('step');
+      expect(queryRequired<HTMLInputElement>('#f-who')).toBeInstanceOf(HTMLInputElement);
+      expect(queryRequired<HTMLTextAreaElement>('#f-note')).toBeInstanceOf(HTMLTextAreaElement);
+
+      queryRequired<HTMLButtonElement>('#m-present').click();
+      expect(store.getState().mode).toBe('present');
+      expect(document.getElementById('f-label')).toBeNull();
+      expect(queryRequired('#side .kicker').textContent).toBe('Step');
+    });
+  });
+
+  describe('3. Editing node fields, chart title, and undo/redo', () => {
+    it('updates node properties and document title, keeps sidebar mounted while typing, and supports undo/redo', async () => {
+      const { shell, store } = createHarness();
+      await shell.start();
+      queryRequired<HTMLButtonElement>('#m-edit').click();
+
+      const undoBtn = queryRequired<HTMLButtonElement>('#undo');
+      const redoBtn = queryRequired<HTMLButtonElement>('#redo');
+      expect(undoBtn.disabled).toBe(true);
+      expect(redoBtn.disabled).toBe(true);
+
+      queryRequired<HTMLButtonElement>('#toolbar [data-add="step"]').click();
+      const createdId = store.getState().selection?.id;
+      expect(createdId).toBeDefined();
+
+      const labelEl = queryRequired<HTMLTextAreaElement>('#f-label');
+      labelEl.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+      setInputValue(labelEl, 'Centrifuge sample');
+      expect(document.getElementById('f-label')).toBe(labelEl);
+
+      const whoEl = queryRequired<HTMLInputElement>('#f-who');
+      whoEl.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+      setInputValue(whoEl, 'Senior Chemist');
+
+      const noteEl = queryRequired<HTMLTextAreaElement>('#f-note');
+      noteEl.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+      setInputValue(noteEl, 'Spin at 3000 RPM for 5 minutes.');
+
+      const typeEl = queryRequired<HTMLSelectElement>('#f-type');
+      typeEl.value = 'dec';
+      typeEl.dispatchEvent(new Event('change', { bubbles: true }));
+      noteEl.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+
+      const nodeGroup = queryRequired<SVGGElement>(`#svg .node[data-id="${createdId}"]`);
+      expect(nodeGroup.classList.contains('t-dec')).toBe(true);
+      const wrappedLabel = Array.from(nodeGroup.querySelectorAll('.label tspan'))
+        .map((el) => el.textContent ?? '')
+        .join(' ');
+      expect(wrappedLabel).toBe('Centrifuge sample');
+      expect(nodeGroup.textContent).toContain('Senior Chemist');
+      expect(nodeGroup.querySelector('.info')).not.toBeNull();
+
+      const titleInput = queryRequired<HTMLInputElement>('#title');
+      titleInput.focus();
+      titleInput.dispatchEvent(new FocusEvent('focus'));
+      setInputValue(titleInput, 'Lab Workflow v5');
+      titleInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      titleInput.blur();
+      titleInput.dispatchEvent(new FocusEvent('blur'));
+
+      expect(store.getState().doc.title).toBe('Lab Workflow v5');
+      expect(queryRequired('#outline').textContent).toContain('Lab Workflow v5');
+
+      expect(undoBtn.disabled).toBe(false);
+      undoBtn.click();
+      expect(store.getState().doc.title).toBe('Example: sample lifecycle');
+      expect(redoBtn.disabled).toBe(false);
+
+      redoBtn.click();
+      expect(store.getState().doc.title).toBe('Lab Workflow v5');
+    });
+  });
+
+  describe('4. Edge selection, label editing, flipping, and deletion', () => {
+    it('selects an edge, edits its label, flips its direction, and deletes it', async () => {
+      const { shell, store } = createHarness();
+      await shell.start();
+      queryRequired<HTMLButtonElement>('#m-edit').click();
+
+      const firstEdge = queryRequired<SVGGElement>('#svg .edge[data-from="n1"][data-to="n2"]');
+      const edgeId = firstEdge.dataset.id ?? '';
+      firstEdge.dispatchEvent(createPointerEvent('pointerdown'));
+
+      expect(store.getState().selection).toEqual({ kind: 'edge', id: edgeId });
+
+      const edgeLabelInput = queryRequired<HTMLInputElement>('#e-label');
+      edgeLabelInput.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+      setInputValue(edgeLabelInput, 'Logged');
+      edgeLabelInput.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+      expect(queryRequired(`#svg .edge[data-id="${edgeId}"] .elabel`).textContent).toBe('Logged');
+
+      queryRequired<HTMLButtonElement>('#side [data-act="flip"]').click();
+      const flippedEl = queryRequired<SVGGElement>(`#svg .edge[data-id="${edgeId}"]`);
+      expect(flippedEl.dataset.from).toBe('n2');
+      expect(flippedEl.dataset.to).toBe('n1');
+
+      queryRequired<HTMLButtonElement>('#side [data-act="del-edge"]').click();
+      expect(document.querySelector(`#svg .edge[data-id="${edgeId}"]`)).toBeNull();
+      expect(store.getState().selection).toBeNull();
+    });
+  });
+
+  describe('5. Sub-flow creation, navigation, outline collapse/rename, and + Layer above', () => {
+    it('opens sub-flows, navigates via crumbs and outline, collapses/renames layers, wraps in parent layer, and removes sub-flow', async () => {
+      const { shell, store } = createHarness();
+      await shell.start();
+      queryRequired<HTMLButtonElement>('#m-edit').click();
+
+      // Enter sub-flow via badge click on node n2
+      queryRequired('#svg .node[data-id="n2"] .badge').dispatchEvent(createPointerEvent('pointerdown'));
+      expect(store.getState().path).toEqual(['n2']);
+      expect(queryRequired('#crumbs').textContent).toContain('Reception and logging');
+
+      // Enter nested sub-flow via sidebar [data-act="open"] on node a2
+      queryRequired('#svg .node[data-id="a2"]').dispatchEvent(createPointerEvent('pointerdown'));
+      queryRequired<HTMLButtonElement>('#side [data-act="open"]').click();
+      expect(store.getState().path).toEqual(['n2', 'a2']);
+
+      // Up one layer via #up
+      queryRequired<HTMLButtonElement>('#up').click();
+      expect(store.getState().path).toEqual(['n2']);
+
+      // Breadcrumb root click via [data-depth="0"]
+      queryRequired<HTMLButtonElement>('#crumbs [data-depth="0"]').click();
+      expect(store.getState().path).toEqual([]);
+
+      // Outline collapse & expand
+      const toggleBtn = queryRequired<HTMLButtonElement>('#outline [data-toggle-layer=\'["n2"]\']');
+      toggleBtn.click();
+      expect(store.getState().collapsedLayers['["n2"]']).toBe(true);
+      expect(document.querySelector('#outline [data-path=\'["n2","a2"]\']')).toBeNull();
+      queryRequired<HTMLButtonElement>('#outline [data-toggle-layer=\'["n2"]\']').click();
+      expect(document.querySelector('#outline [data-path=\'["n2","a2"]\']')).not.toBeNull();
+
+      // Outline navigation click
+      queryRequired<HTMLButtonElement>('#outline [data-path=\'["n2"]\']').click();
+      expect(store.getState().path).toEqual(['n2']);
+
+      // Logo click navigates back to root when nested, or fits view when at root
+      queryRequired<HTMLButtonElement>('#logo').click();
+      expect(store.getState().path).toEqual([]);
+      queryRequired<HTMLButtonElement>('#logo').click();
+
+      // Outline rename via in-app modal prompt
+      queryRequired<HTMLButtonElement>('#outline [data-rename-layer=\'["n2"]\']').click();
+      expect(queryRequired<HTMLElement>('#modal').hidden).toBe(false);
+      const modalInput = queryRequired<HTMLInputElement>('#modal-input');
+      modalInput.value = 'Sample intake';
+      queryRequired<HTMLButtonElement>('#modal-ok').click();
+      await vi.waitFor(() => {
+        expect(queryRequired('#outline').textContent).toContain('Sample intake');
+      });
+
+      // + Layer above via in-app modal prompt
+      queryRequired<HTMLButtonElement>('#add-parent').click();
+      queryRequired<HTMLInputElement>('#modal-input').value = 'Master SOP';
+      queryRequired<HTMLButtonElement>('#modal-ok').click();
+      await vi.waitFor(() => {
+        expect(store.getState().doc.title).toBe('Master SOP');
+      });
+      expect(store.getState().doc.root.nodes).toHaveLength(1);
+
+      // Remove sub-flow via armed confirm button in sidebar
+      const parentNodeId = store.getState().doc.root.nodes[0]?.id ?? '';
+      queryRequired(`#svg .node[data-id="${parentNodeId}"]`).dispatchEvent(createPointerEvent('pointerdown'));
+      const rmChildBtn = queryRequired<HTMLButtonElement>('#side [data-act="rm-child"]');
+      rmChildBtn.click();
+      expect(rmChildBtn.textContent).toBe('Click again to confirm');
+      rmChildBtn.click();
+      expect(store.getState().doc.root.nodes[0]?.child).toBeNull();
+
+      // Delete node via sidebar button
+      queryRequired<HTMLButtonElement>('#side [data-act="del-node"]').click();
+      expect(store.getState().doc.root.nodes).toHaveLength(0);
+    });
+  });
+
+  describe('6. Layer linking and LayerPickerController', () => {
+    it('opens layer picker, filters layers, links a node, follows link via sidebar and SVG badge, navigates back, and removes link', async () => {
+      const { shell, store } = createHarness();
+      await shell.start();
+      queryRequired<HTMLButtonElement>('#m-edit').click();
+
+      // Select root node n1
+      queryRequired('#svg .node[data-id="n1"]').dispatchEvent(createPointerEvent('pointerdown'));
+      queryRequired<HTMLButtonElement>('#side [data-act="link-pick"]').click();
+      expect(queryRequired<HTMLElement>('#pick').hidden).toBe(false);
+
+      // Filter layers
+      const filterInput = queryRequired<HTMLInputElement>('#pick-q');
+      setInputValue(filterInput, 'Instrument');
+      const items = Array.from(document.querySelectorAll<HTMLLIElement>('#pick-list li'));
+      const visibleItems = items.filter((li) => !li.hidden);
+      expect(visibleItems).toHaveLength(1);
+
+      // Pick "Instrument analysis"
+      const pickBtn = visibleItems[0]?.querySelector<HTMLButtonElement>('.pick-item');
+      expect(pickBtn).not.toBeNull();
+      pickBtn?.click();
+      expect(queryRequired<HTMLElement>('#pick').hidden).toBe(true);
+      expect(store.getState().doc.root.nodes[0]?.link).toEqual(['n4']);
+
+      // Follow link via sidebar button
+      queryRequired<HTMLButtonElement>('#side [data-act="link-go"]').click();
+      expect(store.getState().path).toEqual(['n4']);
+      expect(store.getState().navBack).toEqual([[]]);
+
+      // Navigate back via #back button in crumbs
+      queryRequired<HTMLButtonElement>('#back').click();
+      expect(store.getState().path).toEqual([]);
+
+      // Follow link via SVG .lnk badge in present mode
+      queryRequired<HTMLButtonElement>('#m-present').click();
+      queryRequired('#svg .node[data-id="n1"] .lnk').dispatchEvent(createPointerEvent('pointerdown'));
+      expect(store.getState().path).toEqual(['n4']);
+
+      // Navigate back via Alt+ArrowLeft
+      pressKey('ArrowLeft', { altKey: true });
+      expect(store.getState().path).toEqual([]);
+
+      // Remove link in edit mode
+      queryRequired<HTMLButtonElement>('#m-edit').click();
+      queryRequired('#svg .node[data-id="n1"]').dispatchEvent(createPointerEvent('pointerdown'));
+      queryRequired<HTMLButtonElement>('#side [data-act="link-rm"]').click();
+      expect(store.getState().doc.root.nodes[0]?.link).toBeNull();
+
+      // Open picker again and close via Escape and close button
+      queryRequired<HTMLButtonElement>('#side [data-act="link-pick"]').click();
+      expect(queryRequired<HTMLElement>('#pick').hidden).toBe(false);
+      pressKey('Escape');
+      expect(queryRequired<HTMLElement>('#pick').hidden).toBe(true);
+
+      queryRequired<HTMLButtonElement>('#side [data-act="link-pick"]').click();
+      queryRequired<HTMLButtonElement>('#pick-close').click();
+      expect(queryRequired<HTMLElement>('#pick').hidden).toBe(true);
+    });
+  });
+
+  describe('7. Save/Load dialog', () => {
+    it('handles copy, download, valid JSON load, invalid JSON error, file import, and armed Load Example / Start Blank', async () => {
+      const { shell, store, clipboard, fileTransfer } = createHarness();
+      await shell.start();
+
+      queryRequired<HTMLButtonElement>('#io').click();
+      const dlg = queryRequired<HTMLElement>('#dlg');
+      expect(dlg.hidden).toBe(false);
+
+      // Copy succeeds
+      queryRequired<HTMLButtonElement>('#dlg-copy').click();
+      await vi.waitFor(() => {
+        expect(clipboard.copied).toHaveLength(1);
+        expect(queryRequired('#toast').textContent).toBe('Copied');
+      });
+
+      // Copy blocked
+      clipboard.shouldSucceed = false;
+      queryRequired<HTMLButtonElement>('#dlg-copy').click();
+      await vi.waitFor(() => {
+        expect(queryRequired('#dlg-err').textContent).toContain('Copying was blocked');
+      });
+
+      // Download JSON
+      queryRequired<HTMLButtonElement>('#dlg-download').click();
+      expect(fileTransfer.downloads).toHaveLength(1);
+      expect(fileTransfer.downloads[0]?.filename).toBe('FlowCharticus_Example_sample_lifecycle.json');
+
+      // Invalid JSON error
+      const textarea = queryRequired<HTMLTextAreaElement>('#dlg-text');
+      textarea.value = '{not valid json';
+      queryRequired<HTMLButtonElement>('#dlg-load').click();
+      expect(queryRequired('#dlg-err').textContent).toContain('Invalid file');
+
+      // Load valid JSON
+      const customDoc: FlowDocument = {
+        title: 'Imported Chart',
+        root: {
+          nodes: [
+            {
+              id: 'x1',
+              type: 'term',
+              label: 'Begin',
+              x: 100,
+              y: 100,
+              who: '',
+              note: '',
+              child: null,
+              link: null,
+            },
+          ],
+          edges: [],
+        },
+      };
+      textarea.value = serializeDocument(customDoc);
+      queryRequired<HTMLButtonElement>('#dlg-load').click();
+      expect(dlg.hidden).toBe(true);
+      expect(store.getState().doc.title).toBe('Imported Chart');
+
+      // Reopen dialog and test Start Blank armed confirm
+      queryRequired<HTMLButtonElement>('#io').click();
+      const blankBtn = queryRequired<HTMLButtonElement>('#dlg-blank');
+      blankBtn.click();
+      expect(blankBtn.textContent).toBe('Click again to confirm');
+      blankBtn.click();
+      expect(dlg.hidden).toBe(true);
+      expect(store.getState().doc.title).toBe('My lab process');
+      expect(store.getState().doc.root.nodes).toHaveLength(2);
+
+      // Reopen dialog and test Load Example armed confirm
+      queryRequired<HTMLButtonElement>('#io').click();
+      const exampleBtn = queryRequired<HTMLButtonElement>('#dlg-example');
+      exampleBtn.click();
+      expect(exampleBtn.textContent).toBe('Click again to confirm');
+      exampleBtn.click();
+      expect(dlg.hidden).toBe(true);
+      expect(store.getState().doc.title).toBe('Example: sample lifecycle');
+
+      // File import with confirm dialog
+      queryRequired<HTMLButtonElement>('#io').click();
+      const fileInput = queryRequired<HTMLInputElement>('#dlg-file');
+      const mockFile = {
+        name: 'imported.json',
+        text: async () => serializeDocument(customDoc),
+      } as unknown as File;
+      Object.defineProperty(fileInput, 'files', {
+        value: [mockFile],
+        configurable: true,
+      });
+      fileInput.dispatchEvent(new Event('change'));
+      await vi.waitFor(() => {
+        expect(queryRequired<HTMLElement>('#modal').hidden).toBe(false);
+      });
+      queryRequired<HTMLButtonElement>('#modal-ok').click();
+      await vi.waitFor(() => {
+        expect(store.getState().doc.title).toBe('Imported Chart');
+        expect(dlg.hidden).toBe(true);
+      });
+
+      // Close dialog via backdrop and Escape
+      queryRequired<HTMLButtonElement>('#io').click();
+      dlg.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      expect(dlg.hidden).toBe(true);
+      queryRequired<HTMLButtonElement>('#io').click();
+      pressKey('Escape');
+      expect(dlg.hidden).toBe(true);
+    });
+  });
+
+  describe('8. Panel toggles, theme toggle, keyboard shortcuts, tooltips, and BrowserDialogAdapter', () => {
+    it('toggles panels, switches theme, handles keyboard shortcuts, renders/pins/drags/closes tooltips, and validates modals', async () => {
+      const { shell, store, storage, clock } = createHarness();
+      await shell.start();
+
+      // Panel toggles via buttons and keyboard shortcuts [ and ]
+      const tgOutline = queryRequired<HTMLButtonElement>('#tg-outline');
+      const tgSide = queryRequired<HTMLButtonElement>('#tg-side');
+      tgOutline.click();
+      expect(document.documentElement.dataset.outline).toBe('off');
+      expect(tgOutline.getAttribute('aria-pressed')).toBe('false');
+      expect(storage.loadPanelPrefs()).toEqual({ outline: false, side: true });
+
+      pressKey('[');
+      expect(document.documentElement.dataset.outline).toBeUndefined();
+      expect(tgOutline.getAttribute('aria-pressed')).toBe('true');
+
+      tgSide.click();
+      expect(document.documentElement.dataset.side).toBe('off');
+      pressKey(']');
+      expect(document.documentElement.dataset.side).toBeUndefined();
+
+      // Theme toggle
+      const themeBtn = queryRequired<HTMLButtonElement>('#theme');
+      expect(themeBtn.textContent).toContain('Dark');
+      themeBtn.click();
+      expect(document.documentElement.dataset.theme).toBe('dark');
+      expect(storage.loadTheme()).toBe('dark');
+      expect(themeBtn.textContent).toContain('Light');
+      themeBtn.click();
+      expect(document.documentElement.dataset.theme).toBe('light');
+
+      // Tooltip hover, pin, drag, and close
+      const stageEl = queryRequired<HTMLElement>('#stage');
+      const tipEl = queryRequired<HTMLElement>('#tip');
+      Object.defineProperty(stageEl, 'clientWidth', { value: 800, configurable: true });
+      Object.defineProperty(stageEl, 'clientHeight', { value: 600, configurable: true });
+      Object.defineProperty(tipEl, 'offsetWidth', { value: 180, configurable: true });
+      Object.defineProperty(tipEl, 'offsetHeight', { value: 80, configurable: true });
+      Object.defineProperty(tipEl, 'clientWidth', { value: 180, configurable: true });
+      Object.defineProperty(tipEl, 'clientHeight', { value: 80, configurable: true });
+
+      const infoBadge = queryRequired('#svg .node[data-id="n2"] .info');
+      infoBadge.dispatchEvent(createPointerEvent('pointerover'));
+      expect(tipEl.hidden).toBe(false);
+      expect(tipEl.textContent).toContain('Reception and logging');
+
+      queryRequired('#svg .node[data-id="n2"] .info').dispatchEvent(createPointerEvent('pointerout'));
+      expect(tipEl.hidden).toBe(true);
+
+      // Click .info to pin tooltip
+      queryRequired('#svg .node[data-id="n2"] .info').dispatchEvent(createPointerEvent('pointerdown'));
+      expect(tipEl.hidden).toBe(false);
+      expect(tipEl.classList.contains('locked')).toBe(true);
+
+      // Drag pinned tooltip
+      tipEl.getBoundingClientRect = () => makeRect(10, 10, 180, 80);
+      tipEl.dispatchEvent(createPointerEvent('pointerdown', { clientX: 20, clientY: 20 }));
+      window.dispatchEvent(createPointerEvent('pointermove', { clientX: 60, clientY: 50 }));
+      window.dispatchEvent(createPointerEvent('pointerup', { clientX: 60, clientY: 50 }));
+      expect(store.getState().tooltip?.offsetX).not.toBeNull();
+
+      // Close tooltip via .tip-x
+      queryRequired<HTMLButtonElement>('#tip .tip-x').click();
+      expect(tipEl.hidden).toBe(true);
+      expect(store.getState().tooltip).toBeNull();
+
+      // Keyboard shortcuts: Ctrl+Z, Ctrl+Y, Delete, Escape
+      queryRequired<HTMLButtonElement>('#m-edit').click();
+      queryRequired<HTMLButtonElement>('#toolbar [data-add="step"]').click();
+      const addedId = store.getState().selection?.id ?? '';
+      expect(store.getState().doc.root.nodes.some((node) => node.id === addedId)).toBe(true);
+
+      // Blur focus from #f-label so keyboard shortcuts apply globally
+      (document.activeElement as HTMLElement | null)?.blur();
+
+      // Escape clears selection
+      pressKey('Escape');
+      expect(store.getState().selection).toBeNull();
+
+      // Select and Delete via keyboard
+      queryRequired(`#svg .node[data-id="${addedId}"]`).dispatchEvent(createPointerEvent('pointerdown'));
+      pressKey('Delete');
+      expect(store.getState().doc.root.nodes.some((node) => node.id === addedId)).toBe(false);
+
+      // Ctrl+Z undoes deletion, Ctrl+Y redoes deletion
+      pressKey('z', { ctrlKey: true });
+      expect(store.getState().doc.root.nodes.some((node) => node.id === addedId)).toBe(true);
+      pressKey('y', { ctrlKey: true });
+      expect(store.getState().doc.root.nodes.some((node) => node.id === addedId)).toBe(false);
+
+      // Ctrl+Shift+Z undoes/redoes
+      pressKey('z', { ctrlKey: true });
+      expect(store.getState().doc.root.nodes.some((node) => node.id === addedId)).toBe(true);
+      pressKey('z', { ctrlKey: true, shiftKey: true });
+      expect(store.getState().doc.root.nodes.some((node) => node.id === addedId)).toBe(false);
+
+      // Toast clock expiry
+      store.emitToast('Temporary toast', 500);
+      expect(queryRequired('#toast').classList.contains('on')).toBe(true);
+      clock.advanceBy(500);
+      expect(queryRequired('#toast').classList.contains('on')).toBe(false);
+
+      // BrowserDialogAdapter prompt validation, confirm, and alert
+      const dialog = new BrowserDialogAdapter(document);
+      const promptPromise = dialog.prompt({
+        title: 'Rename item',
+        defaultValue: '',
+        requiredError: 'Cannot be blank',
+      });
+      queryRequired<HTMLButtonElement>('#modal-ok').click();
+      expect(queryRequired('#modal-err').textContent).toBe('Cannot be blank');
+      queryRequired<HTMLInputElement>('#modal-input').value = 'Valid name';
+      queryRequired<HTMLButtonElement>('#modal-ok').click();
+      await expect(promptPromise).resolves.toBe('Valid name');
+
+      const confirmPromise = dialog.confirm({
+        title: 'Confirm action',
+        message: 'Proceed?',
+        danger: true,
+      });
+      queryRequired<HTMLButtonElement>('#modal-cancel').click();
+      await expect(confirmPromise).resolves.toBe(false);
+
+      const alertPromise = dialog.alert({
+        title: 'Heads up',
+        message: 'Done!',
+      });
+      expect(queryRequired<HTMLButtonElement>('#modal-cancel').hidden).toBe(true);
+      queryRequired<HTMLButtonElement>('#modal-ok').click();
+      await expect(alertPromise).resolves.toBeUndefined();
+    });
+  });
+
+  describe('9. CanvasRenderer incremental drag, connection, pan, dblclick, and zoom', () => {
+    it('supports zoom buttons, wheel zoom, dblclick add step, incremental node drag, connection drag, and canvas pan', async () => {
+      const { shell, store } = createHarness();
+      await shell.start();
+      queryRequired<HTMLButtonElement>('#m-edit').click();
+
+      const svg = queryRequired<SVGSVGElement>('#svg');
+      const rect = { width: 800, height: 600 };
+
+      // Zoom in, zoom out, zoom fit
+      const initialK = store.getView(rect).k;
+      queryRequired<HTMLButtonElement>('#z-in').click();
+      const zoomedInK = store.getView(rect).k;
+      expect(zoomedInK).toBeGreaterThan(initialK);
+
+      queryRequired<HTMLButtonElement>('#z-out').click();
+      expect(store.getView(rect).k).toBeLessThan(zoomedInK);
+
+      queryRequired<HTMLButtonElement>('#z-fit').click();
+      const fittedK = store.getView(rect).k;
+
+      // Wheel zoom
+      svg.dispatchEvent(
+        new WheelEvent('wheel', {
+          deltaY: -120,
+          clientX: 400,
+          clientY: 300,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+      expect(store.getView(rect).k).toBeGreaterThan(fittedK);
+
+      // Double-click empty canvas in edit mode adds a step
+      const countBefore = store.getCurrentLayer().layer.nodes.length;
+      svg.dispatchEvent(
+        new MouseEvent('dblclick', {
+          clientX: 700,
+          clientY: 500,
+          bubbles: true,
+        }),
+      );
+      expect(store.getCurrentLayer().layer.nodes.length).toBe(countBefore + 1);
+      const newStep = store.getCurrentLayer().layer.nodes[countBefore];
+      expect(newStep).toBeDefined();
+
+      // Incremental node drag: pointerdown on node -> pointermove -> pointerup
+      const newStepId = newStep?.id ?? '';
+      const nodeEl = queryRequired<SVGGElement>(`#svg .node[data-id="${newStepId}"]`);
+      const origX = newStep?.x ?? 0;
+      const origY = newStep?.y ?? 0;
+
+      nodeEl.dispatchEvent(createPointerEvent('pointerdown', { clientX: 700, clientY: 500 }));
+      window.dispatchEvent(createPointerEvent('pointermove', { clientX: 740, clientY: 540 }));
+      expect(nodeEl.getAttribute('transform')).not.toBe(`translate(${origX} ${origY})`);
+      window.dispatchEvent(createPointerEvent('pointerup', { clientX: 740, clientY: 540 }));
+
+      const movedNode = store.getCurrentLayer().layer.nodes.find((n) => n.id === newStepId);
+      expect(movedNode?.x).not.toBe(origX);
+
+      // Drag from handle to empty space -> creates connected step
+      const nodesBeforeConnect = store.getCurrentLayer().layer.nodes.length;
+      const handleEl = queryRequired(`#svg .node[data-id="${newStepId}"] .handle`);
+      handleEl.dispatchEvent(createPointerEvent('pointerdown', { clientX: 740, clientY: 540 }));
+      window.dispatchEvent(createPointerEvent('pointermove', { clientX: 600, clientY: 540 }));
+      expect(svg.querySelector('path.tmp')).not.toBeNull();
+      window.dispatchEvent(createPointerEvent('pointerup', { clientX: 600, clientY: 540 }));
+      expect(svg.querySelector('path.tmp')).toBeNull();
+      expect(store.getCurrentLayer().layer.nodes.length).toBe(nodesBeforeConnect + 1);
+
+      // Canvas pan: pointerdown on empty SVG -> pointermove -> pointerup
+      const viewBeforePan = store.getView(rect);
+      svg.dispatchEvent(createPointerEvent('pointerdown', { clientX: 50, clientY: 50 }));
+      window.dispatchEvent(createPointerEvent('pointermove', { clientX: 110, clientY: 90 }));
+      expect(store.getView(rect).x).toBe(viewBeforePan.x + 60);
+      expect(store.getView(rect).y).toBe(viewBeforePan.y + 40);
+      window.dispatchEvent(createPointerEvent('pointerup', { clientX: 110, clientY: 90 }));
+
+      // Connect handle to another node (commitAddEdge)
+      queryRequired<HTMLButtonElement>('#z-fit').click();
+      const view = store.getView(rect);
+      const nodeA = store.getCurrentLayer().layer.nodes.find((n) => n.id === 'n1');
+      const nodeB = store.getCurrentLayer().layer.nodes.find((n) => n.id === 'n3');
+      if (!nodeA || !nodeB) throw new Error('Expected seed nodes n1 and n3');
+      const aScreenX = view.x + nodeA.x * view.k;
+      const aScreenY = view.y + nodeA.y * view.k;
+      const bScreenX = view.x + nodeB.x * view.k;
+      const bScreenY = view.y + nodeB.y * view.k;
+
+      const edgesBefore = store.getCurrentLayer().layer.edges.length;
+      queryRequired('#svg .node[data-id="n1"] .handle').dispatchEvent(
+        createPointerEvent('pointerdown', { clientX: aScreenX, clientY: aScreenY }),
+      );
+      window.dispatchEvent(createPointerEvent('pointermove', { clientX: bScreenX, clientY: bScreenY }));
+      expect(queryRequired('#svg .node[data-id="n3"]').classList.contains('target')).toBe(true);
+      window.dispatchEvent(createPointerEvent('pointerup', { clientX: bScreenX, clientY: bScreenY }));
+      expect(store.getCurrentLayer().layer.edges.length).toBe(edgesBefore + 1);
+
+      // Drag node n1 onto node n3 (commitDropInto)
+      const rootCountBeforeDrop = store.getCurrentLayer().layer.nodes.length;
+      queryRequired('#svg .node[data-id="n1"]').dispatchEvent(
+        createPointerEvent('pointerdown', { clientX: aScreenX, clientY: aScreenY }),
+      );
+      window.dispatchEvent(createPointerEvent('pointermove', { clientX: bScreenX, clientY: bScreenY }));
+      expect(queryRequired('#svg .node[data-id="n3"]').classList.contains('drop')).toBe(true);
+      window.dispatchEvent(createPointerEvent('pointerup', { clientX: bScreenX, clientY: bScreenY }));
+      expect(store.getCurrentLayer().layer.nodes.length).toBe(rootCountBeforeDrop - 1);
+      expect(queryRequired('#toast').textContent).toContain('Moved');
+
+      // Double-click node n3 to enter its sub-flow, and pointercancel during drag
+      queryRequired('#svg .node[data-id="n3"]').dispatchEvent(
+        new MouseEvent('dblclick', { bubbles: true }),
+      );
+      expect(store.getState().path).toEqual(['n3']);
+      const childNode = store.getCurrentLayer().layer.nodes[0];
+      if (!childNode) throw new Error('Expected child node in n3');
+      const childView = store.getView(rect);
+      queryRequired(`#svg .node[data-id="${childNode.id}"]`).dispatchEvent(
+        createPointerEvent('pointerdown', {
+          clientX: childView.x + childNode.x * childView.k,
+          clientY: childView.y + childNode.y * childView.k,
+        }),
+      );
+      window.dispatchEvent(createPointerEvent('pointercancel'));
+      expect(store.getState().selection).toEqual({ kind: 'node', id: childNode.id });
+    });
+  });
+
+  describe('10. Additional UI adapter edge cases (splash, flash, dom-utils, toast)', () => {
+    it('handles splash animation, flash animation, node link/subflow edge cases, and keyboard navigation', async () => {
+      vi.useFakeTimers();
+      const { shell, store } = createHarness({ prefersReducedMotion: false });
+      const svg = queryRequired<SVGSVGElement>('#svg');
+      const animateSpy = vi.fn();
+      Object.defineProperty(svg, 'animate', { value: animateSpy, configurable: true });
+
+      expect(document.getElementById('splash')).not.toBeNull();
+      await shell.start();
+
+      // Dismiss splash via timer
+      vi.advanceTimersByTime(2100);
+      expect(queryRequired('#splash').classList.contains('out')).toBe(true);
+      vi.advanceTimersByTime(550);
+      expect(document.getElementById('splash')).toBeNull();
+
+      // Flash animation on entering subflow and navigating back up
+      queryRequired('#svg .node[data-id="n2"] .badge').dispatchEvent(createPointerEvent('pointerdown'));
+      expect(animateSpy).toHaveBeenCalledTimes(1);
+      queryRequired<HTMLButtonElement>('#up').click();
+      expect(animateSpy).toHaveBeenCalledTimes(2);
+
+      // Present mode sidebar with sub-flow + link + broken link + long who
+      queryRequired<HTMLButtonElement>('#m-edit').click();
+      store.dispatch({
+        type: 'UPDATE_NODE',
+        path: [],
+        nodeId: 'n2',
+        patch: {
+          who: 'Very Long Instrument Name Exceeding Twenty Eight Chars',
+        },
+      });
+      store.dispatch({ type: 'SET_LINK', path: [], nodeId: 'n2', targetPath: ['n4'] });
+      store.dispatch({ type: 'DELETE_SELECTION', path: [], selection: { kind: 'node', id: 'n4' } });
+      queryRequired('#svg .node[data-id="n2"]').dispatchEvent(createPointerEvent('pointerdown'));
+      expect(queryRequired('#side').textContent).toContain('The linked layer no longer exists.');
+      store.dispatch({ type: 'SET_LINK', path: [], nodeId: 'n2', targetPath: ['n3'] });
+      queryRequired<HTMLButtonElement>('#m-present').click();
+      expect(queryRequired('#side').textContent).toContain('Open sub-flow');
+      expect(queryRequired('#side').textContent).toContain('Go to linked layer');
+
+      // Keyboard Enter enters selected node; Escape navigates up when unselected
+      (document.activeElement as HTMLElement | null)?.blur();
+      pressKey('Enter');
+      expect(store.getState().path).toEqual(['n2']);
+      pressKey('Escape');
+      expect(store.getState().path).toEqual([]);
+
+      // Tooltip toggle off on second .info click, Escape closes tooltip
+      queryRequired('#svg .node[data-id="n2"] .info').dispatchEvent(createPointerEvent('pointerdown'));
+      expect(queryRequired<HTMLElement>('#tip').hidden).toBe(false);
+      queryRequired('#svg .node[data-id="n2"] .info').dispatchEvent(createPointerEvent('pointerdown'));
+      expect(queryRequired<HTMLElement>('#tip').hidden).toBe(true);
+
+      queryRequired('#svg .node[data-id="n2"] .info').dispatchEvent(createPointerEvent('pointerdown'));
+      pressKey('Escape');
+      expect(queryRequired<HTMLElement>('#tip').hidden).toBe(true);
+
+      // pagehide and resize handlers
+      window.dispatchEvent(new Event('resize'));
+      window.dispatchEvent(new Event('pagehide'));
+    });
+
+    it('handles BrowserDialogAdapter keyboard/backdrop interactions, dom-utils helpers, and ToastController destroy', async () => {
+      vi.useFakeTimers();
+      const ids = new SequenceIdGenerator();
+      const storage = new InMemoryStorageAdapter({ initialDocument: createSeedDocument(ids) });
+      const clock = new FakeClock();
+      const store = new AppStore({ storage, ids, clock });
+
+      // BrowserDialogAdapter Enter, Escape, and backdrop paths
+      const dialog = new BrowserDialogAdapter(document);
+      const p1 = dialog.prompt({ title: 'Prompt', defaultValue: 'abc' });
+      const modalInput = queryRequired<HTMLInputElement>('#modal-input');
+      pressKey('Escape', { target: modalInput });
+      await expect(p1).resolves.toBeNull();
+
+      const p1b = dialog.prompt({ title: 'Prompt Enter', defaultValue: 'entered' });
+      pressKey('Enter', { target: modalInput });
+      await expect(p1b).resolves.toBe('entered');
+
+      const p2 = dialog.confirm({ title: 'Confirm', message: 'Sure?' });
+      queryRequired('#modal').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await expect(p2).resolves.toBe(false);
+
+      const p3 = dialog.alert({ title: 'Alert', message: 'Info' });
+      queryRequired('#modal').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await expect(p3).resolves.toBeUndefined();
+
+      // dom-utils helpers
+      expect(escapeHtml(null)).toBe('');
+      expect(escapeHtml('<a&"b">')).toBe('&lt;a&amp;&quot;b&quot;&gt;');
+      expect(requireElement(document.body, 'title').id).toBe('title');
+      expect(() => requireElement(document, 'non-existent-id')).toThrow();
+
+      const btn = document.createElement('button');
+      btn.textContent = 'Delete';
+      document.body.appendChild(btn);
+      expect(armConfirmButton(btn, 1000)).toBe(false);
+      expect(btn.textContent).toBe('Click again to confirm');
+      vi.advanceTimersByTime(1000);
+      expect(btn.textContent).toBe('Delete');
+      expect(btn.dataset.armed).toBeUndefined();
+
+      // ToastController destroy cleans up timer and subscription
+      const toastEl = document.createElement('div');
+      const toast = new ToastController(toastEl, store, clock);
+      toast.show('Hi', 1000);
+      expect(toastEl.classList.contains('on')).toBe(true);
+      toast.destroy();
+      expect(toastEl.classList.contains('on')).toBe(false);
+    });
+  });
+});

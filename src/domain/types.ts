@@ -1,0 +1,93 @@
+export type BuiltInNodeType = 'term' | 'step' | 'dec' | 'data';
+
+/** Open string type so custom node types can be registered without modifying core types. */
+export type NodeTypeId = BuiltInNodeType | (string & {});
+
+/** Path of node IDs from the root layer to a nested layer. Empty array = root layer. */
+export type LayerPath = readonly string[];
+
+export interface FlowNode {
+  readonly id: string;
+  readonly type: NodeTypeId;
+  readonly label: string;
+  readonly x: number;
+  readonly y: number;
+  readonly who: string;
+  readonly note: string;
+  readonly child: Layer | null;
+  readonly link: LayerPath | null;
+}
+
+export interface FlowEdge {
+  readonly id: string;
+  readonly from: string;
+  readonly to: string;
+  readonly label: string;
+}
+
+export interface Layer {
+  readonly nodes: readonly FlowNode[];
+  readonly edges: readonly FlowEdge[];
+}
+
+export interface FlowDocument {
+  readonly title: string;
+  readonly root: Layer;
+}
+
+export type Selection =
+  | { readonly kind: 'node'; readonly id: string }
+  | { readonly kind: 'edge'; readonly id: string }
+  | null;
+
+export type AppMode = 'edit' | 'present';
+
+export interface Viewport {
+  readonly x: number;
+  readonly y: number;
+  readonly k: number;
+}
+
+export interface Point {
+  readonly x: number;
+  readonly y: number;
+}
+
+export interface Size {
+  readonly width: number;
+  readonly height: number;
+}
+
+export interface Rect {
+  readonly width: number;
+  readonly height: number;
+}
+
+export interface EdgeGeometry {
+  readonly start: Point;
+  readonly end: Point;
+  readonly control: Point;
+  readonly labelPos: Point;
+}
+
+export interface DeepCount {
+  readonly steps: number;
+  readonly layers: number;
+}
+
+export interface LayerContext {
+  readonly layer: Layer;
+  readonly parents: readonly FlowNode[];
+}
+
+export interface LayerEntry {
+  readonly path: LayerPath;
+  readonly title: string;
+  readonly depth: number;
+  readonly nodeCount: number;
+  readonly hasChildren: boolean;
+}
+
+export interface IdGenerator {
+  nextId(prefix?: string): string;
+}
