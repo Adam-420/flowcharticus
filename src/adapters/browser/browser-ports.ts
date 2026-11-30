@@ -5,11 +5,11 @@ import type {
   IdGenerator,
   MotionPreferencePort,
 } from '../../application/ports.js';
+import { sanitizeFileName } from '../../domain/file-name.js';
 
 const BASE36_ALPHABET = '0123456789abcdefghijklmnopqrstuvwxyz';
 const ID_TOKEN_LENGTH = 8;
 const REVOKE_DELAY_MS = 1000;
-const MAX_FILENAME_BASE_LENGTH = 70;
 
 function generateCryptoToken(cryptoSource: Crypto): string {
   const bytes = new Uint8Array(ID_TOKEN_LENGTH);
@@ -103,15 +103,6 @@ export class BrowserClipboardAdapter implements ClipboardPort {
   }
 }
 
-/** Sanitizes a chart title or filename into FlowCharticus_<title>.json. */
-export function sanitizeJsonFilename(filename: string): string {
-  const withoutExt = filename.replace(/\.json$/i, '');
-  const withoutPrefix = withoutExt.replace(/^FlowCharticus_/i, '');
-  const cleaned = withoutPrefix.replace(/[^a-z0-9_-]+/gi, '_').slice(0, MAX_FILENAME_BASE_LENGTH);
-  const base = /^_*$/.test(cleaned) ? 'Flowchart' : cleaned;
-  return `FlowCharticus_${base}.json`;
-}
-
 /** FileTransferPort implementation that triggers JSON file downloads via Blob + anchor. */
 export class BrowserFileTransferAdapter implements FileTransferPort {
   /** Triggers a browser download for the given JSON content and sanitized filename. */
@@ -129,7 +120,7 @@ export class BrowserFileTransferAdapter implements FileTransferPort {
     const objectUrl = URL.createObjectURL(blob);
     const anchor = document.createElement('a');
     anchor.href = objectUrl;
-    anchor.download = sanitizeJsonFilename(filename);
+    anchor.download = sanitizeFileName(filename);
 
     document.body.appendChild(anchor);
     try {

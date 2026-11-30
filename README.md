@@ -17,30 +17,41 @@ npm run check          # Everything GitHub checks: format, lint, tests, build
 npm run build          # Typecheck + build standalone dist/FlowCharticus.html
 ```
 
+## Charts and Saving
+
+The app opens on a start screen where you choose **Open chart file** or **New chart file**. Your chart lives in that JSON file.
+
+- Nothing is written until you press **Save** or **Ctrl+S**. The top bar shows whether there are unsaved changes.
+- **Import / export** can bring in another chart or start a blank one. Either disconnects the current file, so the next save asks where to put the chart.
+- Only theme and panel visibility are kept in browser storage.
+- Saving to a file needs **Chrome or Edge** on a computer. Other browsers show a message on the start screen.
+
 ## Architecture
 
 Flow~Charticus v5 follows a strict **Hexagonal Architecture (Ports & Adapters)** with zero runtime framework dependencies:
 
 - `src/domain/` — Pure TypeScript domain core (node type registry, geometry, recursive tree transforms, document codec, immutable commands, undo/redo history). Zero browser or DOM imports.
 - `src/application/` — Ports (interfaces), reactive `AppStore`, and pure pointer interaction finite-state machine (`InteractionFSM`).
-- `src/adapters/` — Concrete browser adapters (`LocalStorageAdapter`, `InMemoryStorageAdapter`, SVG canvas with incremental drag updates, outline, breadcrumbs, inspector, accessible in-app modals).
+- `src/adapters/` — Concrete browser adapters (`FileSystemChartFiles`, `LocalPreferencesAdapter`, in-memory test doubles, SVG canvas with incremental drag updates, outline, breadcrumbs, inspector, accessible in-app modals).
 - `src/main.ts` — Thin composition root wiring adapters into `AppStore`.
 
 ## Where to Change Things
 
-| What you want to change                                                           | File to open                            |
-| --------------------------------------------------------------------------------- | --------------------------------------- |
-| Colours, fonts, spacing, dark/light theme                                         | `src/adapters/ui/styles.css`            |
-| Shapes (sizes, labels, icons, or adding a new shape)                              | `src/domain/node-registry.ts`           |
-| Shape colours (a new shape needs its own `.t-<id>` rule, or it draws solid black) | `src/adapters/ui/styles.css`            |
-| The built-in lab example chart or blank chart                                     | `src/domain/codec.ts`                   |
-| How arrows curve, text wraps, or snapping works                                   | `src/domain/geometry.ts`                |
-| How actions behave (add, move, nest, delete, link)                                | `src/domain/commands.ts`                |
-| The right-hand Details / Inspector sidebar                                        | `src/adapters/ui/side-renderer.ts`      |
-| The left-hand Flowchart Layers tree                                               | `src/adapters/ui/outline-renderer.ts`   |
-| The top bar, keyboard shortcuts, or splash screen                                 | `src/adapters/ui/app-shell.ts`          |
-| The canvas drawing and dragging                                                   | `src/adapters/ui/canvas-renderer.ts`    |
-| Saving and loading from browser storage                                           | `src/adapters/storage/local-storage.ts` |
+| What you want to change                                                           | File to open                                      |
+| --------------------------------------------------------------------------------- | ------------------------------------------------- |
+| Colours, fonts, spacing, dark/light theme                                         | `src/adapters/ui/styles.css`                      |
+| Shapes (sizes, labels, icons, or adding a new shape)                              | `src/domain/node-registry.ts`                     |
+| Shape colours (a new shape needs its own `.t-<id>` rule, or it draws solid black) | `src/adapters/ui/styles.css`                      |
+| The blank chart (and the sample chart used by tests)                              | `src/domain/codec.ts`                             |
+| How arrows curve, text wraps, or snapping works                                   | `src/domain/geometry.ts`                          |
+| How actions behave (add, move, nest, delete, link)                                | `src/domain/commands.ts`                          |
+| The right-hand Details / Inspector sidebar                                        | `src/adapters/ui/side-renderer.ts`                |
+| The left-hand Flowchart Layers tree                                               | `src/adapters/ui/outline-renderer.ts`             |
+| The top bar, keyboard shortcuts, or splash screen                                 | `src/adapters/ui/app-shell.ts`                    |
+| The canvas drawing and dragging                                                   | `src/adapters/ui/canvas-renderer.ts`              |
+| Opening and saving chart files                                                    | `src/adapters/browser/file-system-chart-files.ts` |
+| The start screen                                                                  | `src/adapters/ui/start-screen.ts`                 |
+| Theme and panel preferences                                                       | `src/adapters/storage/local-preferences.ts`       |
 
 ## Saving Changes to GitHub
 

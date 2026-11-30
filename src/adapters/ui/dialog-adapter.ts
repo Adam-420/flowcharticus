@@ -6,16 +6,11 @@ import type {
   PromptDialogOptions,
 } from '../../application/ports.js';
 import type { AppStore } from '../../application/store.js';
-import {
-  createBlankDocument,
-  createSeedDocument,
-  normalizeDocument,
-  serializeDocument,
-} from '../../domain/codec.js';
+import { createBlankDocument, normalizeDocument, serializeDocument } from '../../domain/codec.js';
+import { sanitizeFileName } from '../../domain/file-name.js';
 import { collectLayers, findNode, getLayerNames, pathKey } from '../../domain/tree.js';
 import type { FlowDocument, IdGenerator, LayerPath } from '../../domain/types.js';
-import { sanitizeJsonFilename } from '../browser/browser-ports.js';
-import { armConfirmButton, escapeHtml, requireElement } from './dom-utils.js';
+import { escapeHtml, requireElement } from './dom-utils.js';
 
 /** Accessible in-app modal adapter replacing blocking window.prompt/confirm. */
 export class BrowserDialogAdapter implements DialogPort {
@@ -155,6 +150,19 @@ export class BrowserDialogAdapter implements DialogPort {
   }
 }
 
+/** Resolves true when there is nothing unsaved to lose, or the user agrees to lose it. */
+export async function confirmDiscard(store: AppStore, dialog: DialogPort): Promise<boolean> {
+  if (!store.getFileState().unsaved) {
+    return true;
+  }
+  return dialog.confirm({
+    title: 'Discard unsaved changes?',
+    message: 'Your latest changes have not been saved and will be lost.',
+    confirmLabel: 'Discard',
+    danger: true,
+  });
+}
+
 export interface SaveLoadDialogDeps {
   readonly doc: Document;
   readonly store: AppStore;
@@ -200,6 +208,12 @@ export class SaveLoadDialogController {
   private bindEvents(): void {
     const { doc, store, ids, clipboard, fileTransfer, dialog, onFitView } = this.deps;
 
+    const replaceChart = (chart: FlowDocument) => {
+      store.replaceWithoutFile(chart);
+      onFitView();
+      this.close();
+    };
+
     this.ioBtn.addEventListener('click', () => this.open());
     requireElement(doc, 'dlg-close').addEventListener('click', () => this.close());
     this.overlay.addEventListener('click', (event) => {
@@ -222,12 +236,12 @@ export class SaveLoadDialogController {
     requireElement(doc, 'dlg-download').addEventListener('click', () => {
       const currentDoc = store.getState().doc;
       fileTransfer.downloadJson(
-        sanitizeJsonFilename(currentDoc.title),
+        sanitizeFileName(currentDoc.title),
         serializeDocument(currentDoc, 2),
       );
     });
 
-    requireElement(doc, 'dlg-load').addEventListener('click', () => {
+    requireElement(doc, 'dlg-load').addEventListener('click', async () => {
       let imported: FlowDocument | null;
       try {
         imported = normalizeDocument(JSON.parse(this.textarea.value), ids);
@@ -238,9 +252,9 @@ export class SaveLoadDialogController {
         this.errEl.textContent = 'Invalid file. Load a flowchart document.';
         return;
       }
-      store.dispatch({ type: 'REPLACE_DOCUMENT', doc: imported });
-      onFitView();
-      this.close();
+      if (await confirmDiscard(store, dialog)) {
+        replaceChart(imported);
+      }
     });
 
     const fileInput = requireElement<HTMLInputElement>(doc, 'dlg-file');
@@ -255,18 +269,9 @@ export class SaveLoadDialogController {
         if (!imported) {
           throw new Error('Unsupported chart format');
         }
-        const confirmed = await dialog.confirm({
-          title: 'Replace current chart?',
-          message: `Replace the current chart with ${file.name}? Download a backup first if needed.`,
-          confirmLabel: 'Replace',
-          danger: true,
-        });
-        if (!confirmed) {
-          return;
+        if (await confirmDiscard(store, dialog)) {
+          replaceChart(imported);
         }
-        store.dispatch({ type: 'REPLACE_DOCUMENT', doc: imported });
-        onFitView();
-        this.close();
       } catch (err: unknown) {
         this.errEl.textContent = err instanceof Error ? err.message : 'Import failed';
       } finally {
@@ -274,24 +279,10 @@ export class SaveLoadDialogController {
       }
     });
 
-    requireElement<HTMLElement>(doc, 'dlg-example').addEventListener('click', (event) => {
-      const btn = event.currentTarget as HTMLElement;
-      if (!armConfirmButton(btn)) {
-        return;
+    requireElement(doc, 'dlg-blank').addEventListener('click', async () => {
+      if (await confirmDiscard(store, dialog)) {
+        replaceChart(createBlankDocument(ids));
       }
-      store.dispatch({ type: 'REPLACE_DOCUMENT', doc: createSeedDocument(ids) });
-      onFitView();
-      this.close();
-    });
-
-    requireElement<HTMLElement>(doc, 'dlg-blank').addEventListener('click', (event) => {
-      const btn = event.currentTarget as HTMLElement;
-      if (!armConfirmButton(btn)) {
-        return;
-      }
-      store.dispatch({ type: 'REPLACE_DOCUMENT', doc: createBlankDocument(ids) });
-      onFitView();
-      this.close();
     });
   }
 }

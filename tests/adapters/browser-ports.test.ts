@@ -6,7 +6,6 @@ import {
   MediaQueryMotionAdapter,
   SequenceIdGenerator,
   SystemClock,
-  sanitizeJsonFilename,
 } from '../../src/adapters/browser/browser-ports.js';
 
 afterEach(() => {
@@ -14,6 +13,8 @@ afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
+
+import { sanitizeFileName } from '../../src/domain/file-name.js';
 
 describe('SequenceIdGenerator', () => {
   it('generates sequential deterministic IDs with default and custom prefixes', () => {
@@ -128,13 +129,13 @@ describe('BrowserClipboardAdapter', () => {
 
 describe('BrowserFileTransferAdapter', () => {
   it('sanitizes export filenames into FlowCharticus_<title>.json', () => {
-    expect(sanitizeJsonFilename('Example: sample lifecycle')).toBe(
+    expect(sanitizeFileName('Example: sample lifecycle')).toBe(
       'FlowCharticus_Example_sample_lifecycle.json',
     );
-    expect(sanitizeJsonFilename('')).toBe('FlowCharticus_Flowchart.json');
-    expect(sanitizeJsonFilename('   ///   ')).toBe('FlowCharticus_Flowchart.json');
-    expect(sanitizeJsonFilename('FlowCharticus_My_Chart.json')).toBe('FlowCharticus_My_Chart.json');
-    expect(sanitizeJsonFilename('a'.repeat(100))).toBe(`FlowCharticus_${'a'.repeat(70)}.json`);
+    expect(sanitizeFileName('')).toBe('FlowCharticus_Flowchart.json');
+    expect(sanitizeFileName('   ///   ')).toBe('FlowCharticus_Flowchart.json');
+    expect(sanitizeFileName('FlowCharticus_My_Chart.json')).toBe('FlowCharticus_My_Chart.json');
+    expect(sanitizeFileName('a'.repeat(100))).toBe(`FlowCharticus_${'a'.repeat(70)}.json`);
   });
 
   it('creates Blob, ObjectURL, triggers anchor download click, removes anchor, and revokes URL', () => {

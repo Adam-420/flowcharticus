@@ -338,7 +338,7 @@ export class CanvasRenderer {
               x: effect.x,
               y: effect.y,
             },
-            { recordUndo: this.dragUndoArmed, saveMode: 'immediate' },
+            { recordUndo: this.dragUndoArmed },
           );
           this.dragUndoArmed = false;
           break;
@@ -353,7 +353,7 @@ export class CanvasRenderer {
               nodeId: effect.nodeId,
               targetNodeId: effect.targetNodeId,
             },
-            { recordUndo: this.dragUndoArmed, saveMode: 'immediate' },
+            { recordUndo: this.dragUndoArmed },
           );
           this.dragUndoArmed = false;
           if (result.changed && movedNode && targetNode) {

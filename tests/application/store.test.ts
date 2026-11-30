@@ -1,11 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import type {
-  ClockPort,
-  IdGenerator,
-  StorageLoadResult,
-  StoragePort,
-  StorageSaveResult,
-} from '../../src/application/ports.js';
+import type { IdGenerator } from '../../src/application/ports.js';
+import {
+  InMemoryChartFile,
+  InMemoryChartFiles,
+} from '../../src/adapters/storage/memory-chart-files.js';
 import { AppStore, type StoreChangeTopic, type ToastEvent } from '../../src/application/store.js';
 import type { FlowDocument, FlowNode, Layer, Point } from '../../src/domain/types.js';
 
@@ -18,68 +16,6 @@ function createMockIds(start = 1): IdGenerator {
       return id;
     },
   };
-}
-
-class MockClock implements ClockPort {
-  private currentTime = 0;
-  private nextTimerId = 1;
-  private readonly timers = new Map<number, { fireAt: number; fn: () => void }>();
-
-  now(): number {
-    return this.currentTime;
-  }
-
-  setTimeout(fn: () => void, ms: number): number {
-    const id = this.nextTimerId;
-    this.nextTimerId += 1;
-    this.timers.set(id, { fireAt: this.currentTime + ms, fn });
-    return id;
-  }
-
-  clearTimeout(id: number): void {
-    this.timers.delete(id);
-  }
-
-  advanceBy(ms: number): void {
-    this.currentTime += ms;
-    const ready = Array.from(this.timers.entries())
-      .filter(([, timer]) => timer.fireAt <= this.currentTime)
-      .sort((a, b) => a[1].fireAt - b[1].fireAt);
-
-    for (const [id, timer] of ready) {
-      if (this.timers.has(id)) {
-        this.timers.delete(id);
-        timer.fn();
-      }
-    }
-  }
-
-  pendingCount(): number {
-    return this.timers.size;
-  }
-}
-
-class MockStorage implements StoragePort {
-  loadResult: StorageLoadResult = { document: null };
-  saveResults: StorageSaveResult[] = [];
-  savedDocs: FlowDocument[] = [];
-  asyncMode = false;
-
-  load(_ids: IdGenerator): StorageLoadResult | Promise<StorageLoadResult> {
-    if (this.asyncMode) {
-      return Promise.resolve(this.loadResult);
-    }
-    return this.loadResult;
-  }
-
-  save(doc: FlowDocument): StorageSaveResult | Promise<StorageSaveResult> {
-    this.savedDocs.push(doc);
-    const next = this.saveResults.shift() ?? { ok: true };
-    if (this.asyncMode) {
-      return Promise.resolve(next);
-    }
-    return next;
-  }
 }
 
 function makeNode(id: string, overrides: Partial<FlowNode> = {}): FlowNode {
@@ -105,34 +41,12 @@ function makeDoc(nodes: FlowNode[] = [], edges: Layer['edges'] = []): FlowDocume
 }
 
 describe('AppStore', () => {
-  it('bootstraps from storage or falls back to a blank document', async () => {
-    const storage = new MockStorage();
-    const clock = new MockClock();
-    const store = new AppStore({ storage, ids: createMockIds(), clock });
-
-    await store.bootstrap();
-    expect(store.getState().doc.title).toBe('My lab process');
-    expect(store.getState().doc.root.nodes).toHaveLength(2);
-
-    const existingDoc = makeDoc([makeNode('x1')]);
-    storage.asyncMode = true;
-    storage.loadResult = { document: existingDoc, warning: 'Recovered from backup' };
-
-    const toasts: ToastEvent[] = [];
-    store.onToast((event) => toasts.push(event));
-
-    await store.bootstrap();
-    expect(store.getState().doc).toEqual(existingDoc);
-    expect(toasts).toEqual([{ message: 'Recovered from backup', durationMs: 9000 }]);
-  });
-
   it('resets the path to root when a command removes the current layer', () => {
     const childLayer: Layer = { nodes: [makeNode('c1')], edges: [] };
     const doc = makeDoc([makeNode('p1', { child: childLayer })]);
     const store = new AppStore({
-      storage: new MockStorage(),
+      files: new InMemoryChartFiles(),
       ids: createMockIds(),
-      clock: new MockClock(),
       initialDoc: doc,
     });
 
@@ -151,9 +65,8 @@ describe('AppStore', () => {
   it('caches, updates, resets, and clears viewport views per layer', () => {
     const doc = makeDoc([makeNode('n1', { x: 200, y: 200 })]);
     const store = new AppStore({
-      storage: new MockStorage(),
+      files: new InMemoryChartFiles(),
       ids: createMockIds(),
-      clock: new MockClock(),
       initialDoc: doc,
     });
 
@@ -180,22 +93,22 @@ describe('AppStore', () => {
 
   it('dispatches commands, updates selection/tooltip/path consistently, and skips no-op changes', () => {
     const doc = makeDoc([makeNode('n1', { x: 100, y: 100 }), makeNode('n2', { x: 300, y: 100 })]);
-    const storage = new MockStorage();
-    const clock = new MockClock();
-    const store = new AppStore({ storage, ids: createMockIds(), clock, initialDoc: doc });
+    const store = new AppStore({
+      files: new InMemoryChartFiles(),
+      ids: createMockIds(),
+      initialDoc: doc,
+    });
 
     // ADD_NODE selects created node
     const addRes = store.dispatch({ type: 'ADD_NODE', path: [], nodeType: 'step', x: 500, y: 100 });
     expect(addRes.changed).toBe(true);
     expect(store.getState().selection).toEqual({ kind: 'node', id: addRes.createdNodeId });
-    expect(storage.savedDocs).toHaveLength(1);
 
-    // No-op MOVE_NODE does not push undo or save
+    // No-op MOVE_NODE does not push undo
     const prevUndoCount = store.getState().history.undoStack.length;
     const noopRes = store.dispatch({ type: 'MOVE_NODE', path: [], nodeId: 'n1', x: 100, y: 100 });
     expect(noopRes.changed).toBe(false);
     expect(store.getState().history.undoStack).toHaveLength(prevUndoCount);
-    expect(storage.savedDocs).toHaveLength(1);
 
     // ADD_CONNECTED_NODE selects created node
     const connRes = store.dispatch({
@@ -238,9 +151,8 @@ describe('AppStore', () => {
     const child: Layer = { nodes: [makeNode('c1')], edges: [] };
     const doc = makeDoc([makeNode('p1', { child })]);
     const store = new AppStore({
-      storage: new MockStorage(),
+      files: new InMemoryChartFiles(),
       ids: createMockIds(),
-      clock: new MockClock(),
       initialDoc: doc,
     });
 
@@ -266,82 +178,24 @@ describe('AppStore', () => {
     expect(store.getState().navBack).toEqual([]);
   });
 
-  it('supports debounced saves, flushSave, and throttles save error toasts every 15000ms', () => {
-    const doc = makeDoc([makeNode('n1')]);
-    const storage = new MockStorage();
-    const clock = new MockClock();
-    const store = new AppStore({ storage, ids: createMockIds(), clock, initialDoc: doc });
-
-    const toasts: ToastEvent[] = [];
-    store.onToast((e) => toasts.push(e));
-
-    // Debounced saves coalesce within 400ms
-    store.dispatch(
-      { type: 'UPDATE_NODE', path: [], nodeId: 'n1', patch: { label: 'A' } },
-      { recordUndo: false, saveMode: 'debounced' },
-    );
-    clock.advanceBy(200);
-    store.dispatch(
-      { type: 'UPDATE_NODE', path: [], nodeId: 'n1', patch: { label: 'AB' } },
-      { recordUndo: false, saveMode: 'debounced' },
-    );
-    expect(storage.savedDocs).toHaveLength(0);
-
-    clock.advanceBy(399);
-    expect(storage.savedDocs).toHaveLength(0);
-    clock.advanceBy(1);
-    expect(storage.savedDocs).toHaveLength(1);
-    expect(storage.savedDocs[0]?.root.nodes[0]?.label).toBe('AB');
-
-    // flushSave executes pending debounced save immediately
-    store.dispatch(
-      { type: 'UPDATE_NODE', path: [], nodeId: 'n1', patch: { label: 'ABC' } },
-      { recordUndo: false, saveMode: 'debounced' },
-    );
-    expect(clock.pendingCount()).toBe(1);
-    store.flushSave();
-    expect(clock.pendingCount()).toBe(0);
-    expect(storage.savedDocs).toHaveLength(2);
-
-    // Save error throttling (15000ms)
-    storage.saveResults = [
-      { ok: false, error: 'Quota exceeded 1' },
-      { ok: false, error: 'Quota exceeded 2' },
-      { ok: false, error: 'Quota exceeded 3' },
-    ];
-    store.dispatch({ type: 'SET_TITLE', title: 'T1' });
-    expect(toasts).toHaveLength(1);
-    expect(toasts[0]?.message).toBe('Quota exceeded 1');
-
-    clock.advanceBy(14999);
-    store.dispatch({ type: 'SET_TITLE', title: 'T2' });
-    expect(toasts).toHaveLength(1);
-
-    clock.advanceBy(1);
-    store.dispatch({ type: 'SET_TITLE', title: 'T3' });
-    expect(toasts).toHaveLength(2);
-    expect(toasts[1]?.message).toBe('Quota exceeded 3');
-  });
-
   it('coalesces continuous text edits with beginTextEdit and commitTextEdit', () => {
     const doc = makeDoc([makeNode('n1', { label: 'Initial' })]);
-    const storage = new MockStorage();
-    const clock = new MockClock();
-    const store = new AppStore({ storage, ids: createMockIds(), clock, initialDoc: doc });
+    const store = new AppStore({
+      files: new InMemoryChartFiles(),
+      ids: createMockIds(),
+      initialDoc: doc,
+    });
 
     store.beginTextEdit();
-    store.dispatch(
-      { type: 'UPDATE_NODE', path: [], nodeId: 'n1', patch: { label: 'Step' } },
-      { recordUndo: false, saveMode: 'debounced' },
-    );
-    store.dispatch(
-      { type: 'UPDATE_NODE', path: [], nodeId: 'n1', patch: { label: 'Step Final' } },
-      { recordUndo: false, saveMode: 'debounced' },
-    );
+    for (const label of ['Step', 'Step Final']) {
+      store.dispatch(
+        { type: 'UPDATE_NODE', path: [], nodeId: 'n1', patch: { label } },
+        { recordUndo: false },
+      );
+    }
     store.commitTextEdit();
 
     expect(store.getState().history.undoStack).toHaveLength(1);
-    expect(storage.savedDocs).toHaveLength(1);
     expect(store.undo()).toBe(true);
     expect(store.getState().doc.root.nodes[0]?.label).toBe('Initial');
   });
@@ -349,9 +203,8 @@ describe('AppStore', () => {
   it('handles undo/redo, preserving or clearing views based on layerSignature and pruning invalid selection', () => {
     const doc = makeDoc([makeNode('n1', { label: 'One' })]);
     const store = new AppStore({
-      storage: new MockStorage(),
+      files: new InMemoryChartFiles(),
       ids: createMockIds(),
-      clock: new MockClock(),
       initialDoc: doc,
     });
 
@@ -389,9 +242,8 @@ describe('AppStore', () => {
       makeNode('n5', { label: 'BrokenLinker', link: ['missing'] }),
     ]);
     const store = new AppStore({
-      storage: new MockStorage(),
+      files: new InMemoryChartFiles(),
       ids: createMockIds(),
-      clock: new MockClock(),
       initialDoc: doc,
     });
     const toasts: ToastEvent[] = [];
@@ -440,9 +292,8 @@ describe('AppStore', () => {
   it('manages collapsed layers, tooltips, subscriptions, and non-overlapping spots', () => {
     const doc = makeDoc([makeNode('n1', { x: 120, y: 160 }), makeNode('n2', { x: 160, y: 160 })]);
     const store = new AppStore({
-      storage: new MockStorage(),
+      files: new InMemoryChartFiles(),
       ids: createMockIds(),
-      clock: new MockClock(),
       initialDoc: doc,
     });
 
@@ -487,26 +338,17 @@ describe('AppStore', () => {
     expect(spiralSpot.y % 20).toBe(0);
   });
 
-  it('handles async storage save errors, invalid navBack entries, no-op text edits, and undo path invalidation', async () => {
+  it('handles invalid navBack entries, no-op text edits, and undo path invalidation', () => {
     const child: Layer = { nodes: [makeNode('c1')], edges: [] };
     const doc = makeDoc([
       makeNode('n1', { child, label: 'Sub' }),
       makeNode('n2', { link: ['n1'] }),
     ]);
-    const storage = new MockStorage();
-    storage.asyncMode = true;
-    const clock = new MockClock();
-    const store = new AppStore({ storage, ids: createMockIds(), clock, initialDoc: doc });
-
-    const toasts: ToastEvent[] = [];
-    store.onToast((e) => toasts.push(e));
-
-    // Async save failure emits toast
-    storage.saveResults = [{ ok: false, error: 'Async disk full' }];
-    store.dispatch({ type: 'SET_TITLE', title: 'Async Title' });
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(toasts).toEqual([{ message: 'Async disk full', durationMs: 3200 }]);
+    const store = new AppStore({
+      files: new InMemoryChartFiles(),
+      ids: createMockIds(),
+      initialDoc: doc,
+    });
 
     // No-op beginTextEdit/commitTextEdit does not push undo
     const undoBefore = store.getState().history.undoStack.length;
@@ -543,5 +385,203 @@ describe('AppStore', () => {
     store.hideTooltip();
     store.setTooltipOffset(5, 5);
     expect(store.getState().tooltip).toBeNull();
+  });
+});
+
+describe('AppStore chart files', () => {
+  function setup() {
+    const files = new InMemoryChartFiles();
+    const store = new AppStore({ files, ids: createMockIds() });
+    const toasts: string[] = [];
+    store.onToast((event) => toasts.push(event.message));
+    return { files, store, toasts };
+  }
+
+  function chartFile(name: string, title: string): InMemoryChartFile {
+    return new InMemoryChartFile(name, JSON.stringify({ ...makeDoc([makeNode('n1')]), title }));
+  }
+
+  const rename = (title: string) => ({ type: 'SET_TITLE', title }) as const;
+  const savedTitle = (file: InMemoryChartFile) => (JSON.parse(file.content) as FlowDocument).title;
+
+  it('has no chart, nothing unsaved and nothing to save before a file is chosen', async () => {
+    const { files, store } = setup();
+    expect(store.canUseFiles()).toBe(true);
+    expect(store.hasChart()).toBe(false);
+    expect(store.getFileState()).toEqual({ name: null, unsaved: false });
+    await expect(store.save()).resolves.toEqual({ status: 'cancelled' });
+    expect(files.suggestedNames).toHaveLength(0);
+  });
+
+  it('opens a chart file and writes to it only when save is called', async () => {
+    const { files, store, toasts } = setup();
+    const file = chartFile('lab.json', 'Lab');
+    files.nextOpen = file;
+
+    await expect(store.openFile()).resolves.toEqual({ status: 'ok' });
+    expect(store.getState().doc.title).toBe('Lab');
+    expect(store.getFileState()).toEqual({ name: 'lab.json', unsaved: false });
+
+    store.dispatch(rename('Lab 2'));
+    expect(file.writes).toHaveLength(0);
+    expect(store.getFileState().unsaved).toBe(true);
+
+    await expect(store.save()).resolves.toEqual({ status: 'ok' });
+    expect(savedTitle(file)).toBe('Lab 2');
+    expect(store.getFileState().unsaved).toBe(false);
+    expect(toasts).toContain('Saved');
+
+    // Undoing past the save is an unsaved change; redoing it matches the file again
+    store.undo();
+    expect(store.getFileState().unsaved).toBe(true);
+    store.redo();
+    expect(store.getFileState().unsaved).toBe(false);
+  });
+
+  it('keeps the current chart when picking is cancelled or the file is not a chart', async () => {
+    const { files, store } = setup();
+    files.nextOpen = chartFile('lab.json', 'Lab');
+    await store.openFile();
+
+    files.nextOpen = null;
+    await expect(store.openFile()).resolves.toEqual({ status: 'cancelled' });
+
+    for (const content of ['{not json', '{"title":"No layers"}', '']) {
+      const bad = new InMemoryChartFile('bad.json', content);
+      files.nextOpen = bad;
+      const result = await store.openFile();
+      expect(result.status).toBe('failed');
+      expect(bad.writes).toHaveLength(0);
+    }
+    expect(store.getFileState().name).toBe('lab.json');
+    expect(store.getState().doc.title).toBe('Lab');
+  });
+
+  it('does not let undo carry one file into another', async () => {
+    const { files, store } = setup();
+    files.nextOpen = chartFile('a.json', 'A');
+    await store.openFile();
+    store.dispatch(rename('A changed'));
+
+    files.nextOpen = chartFile('b.json', 'B');
+    await store.openFile();
+    expect(store.undo()).toBe(false);
+    expect(store.getState().doc.title).toBe('B');
+  });
+
+  it('creates a new file containing a blank chart', async () => {
+    const { files, store } = setup();
+    const file = new InMemoryChartFile('new.json');
+    files.nextNew = file;
+
+    await expect(store.createFile()).resolves.toEqual({ status: 'ok' });
+    expect(files.suggestedNames).toEqual(['FlowCharticus_My_lab_process.json']);
+    expect(savedTitle(file)).toBe('My lab process');
+    expect(store.getFileState()).toEqual({ name: 'new.json', unsaved: false });
+  });
+
+  it('disconnects when the chart is replaced, so save asks for a new file', async () => {
+    const { files, store } = setup();
+    const original = chartFile('original.json', 'Original');
+    files.nextOpen = original;
+    await store.openFile();
+
+    store.replaceWithoutFile(makeDoc([makeNode('x')]));
+    expect(store.getFileState()).toEqual({ name: null, unsaved: true });
+
+    files.nextNew = null;
+    await expect(store.save()).resolves.toEqual({ status: 'cancelled' });
+
+    const copy = new InMemoryChartFile('copy.json');
+    files.nextNew = copy;
+    await expect(store.save()).resolves.toEqual({ status: 'ok' });
+    expect(savedTitle(copy)).toBe('Test Chart');
+    expect(original.writes).toHaveLength(0);
+    expect(store.getFileState()).toEqual({ name: 'copy.json', unsaved: false });
+  });
+
+  it('reports failed writes and keeps the chart marked unsaved', async () => {
+    const { files, store, toasts } = setup();
+    const file = chartFile('lab.json', 'Lab');
+    files.nextOpen = file;
+    await store.openFile();
+    store.dispatch(rename('Changed'));
+
+    file.failWrite = new Error('disk full');
+    await expect(store.save()).resolves.toEqual({
+      status: 'failed',
+      error: 'Could not save to lab.json: disk full',
+    });
+    expect(store.getFileState().unsaved).toBe(true);
+
+    file.failWrite = Object.assign(new Error('denied'), { name: 'NotAllowedError' });
+    await store.save();
+    expect(toasts.at(-1)).toBe(
+      'Could not save to lab.json: permission to use the file was not granted.',
+    );
+
+    file.failWrite = null;
+    await expect(store.save()).resolves.toEqual({ status: 'ok' });
+  });
+
+  it('reports a file that cannot be created or read', async () => {
+    const { files, store } = setup();
+    const unwritable = new InMemoryChartFile('locked.json');
+    unwritable.failWrite = new Error('locked');
+    files.nextNew = unwritable;
+    await expect(store.createFile()).resolves.toEqual({
+      status: 'failed',
+      error: 'Could not create the file: locked',
+    });
+    expect(store.hasChart()).toBe(false);
+
+    vi.spyOn(files, 'pickOpen').mockRejectedValue('boom');
+    await expect(store.openFile()).resolves.toEqual({
+      status: 'failed',
+      error: 'Could not open the file: unknown error',
+    });
+  });
+
+  it('finishes overlapping saves in order', async () => {
+    const { files, store } = setup();
+    const written: string[] = [];
+    const delays = [20, 0];
+    files.nextOpen = {
+      name: 'slow.json',
+      read: async () => JSON.stringify(makeDoc()),
+      write: async (content: string) => {
+        await new Promise((resolve) => setTimeout(resolve, delays.shift()));
+        written.push((JSON.parse(content) as FlowDocument).title);
+      },
+    };
+    await store.openFile();
+
+    store.dispatch(rename('First'));
+    const first = store.save();
+    store.dispatch(rename('Second'));
+    await Promise.all([first, store.save()]);
+
+    expect(written).toEqual(['First', 'Second']);
+    expect(store.getFileState().unsaved).toBe(false);
+  });
+
+  it('does not reconnect an old file when the chart is replaced during a save', async () => {
+    const { files, store } = setup();
+    files.nextOpen = chartFile('lab.json', 'Lab');
+    await store.openFile();
+
+    const saving = store.save();
+    store.replaceWithoutFile(makeDoc([makeNode('x')]));
+    await saving;
+
+    expect(store.getFileState().name).toBeNull();
+  });
+
+  it('opens only one file explorer at a time', async () => {
+    const { files, store } = setup();
+    files.nextOpen = chartFile('lab.json', 'Lab');
+    const first = store.openFile();
+    await expect(store.openFile()).resolves.toEqual({ status: 'cancelled' });
+    await expect(first).resolves.toEqual({ status: 'ok' });
   });
 });

@@ -49,6 +49,7 @@
             </svg>
           </button>
           <input id="title" aria-label="Chart title" autocomplete="off" />
+          <span id="file-status" class="file-status" role="status"></span>
         </div>
         <div class="seg" role="group" aria-label="Mode">
           <button id="m-edit" type="button" aria-pressed="false">Edit</button>
@@ -128,7 +129,9 @@
           <button class="btn edit-only" id="undo" type="button" title="Undo (Ctrl+Z)">Undo</button>
           <button class="btn edit-only" id="redo" type="button" title="Redo (Ctrl+Y)">Redo</button>
           <button class="btn" id="theme" type="button" title="Switch theme">Theme</button>
-          <button class="btn" id="io" type="button">Save / load</button>
+          <button class="btn" id="io" type="button">Import / export</button>
+          <button class="btn" id="open-file" type="button">Open file</button>
+          <button class="btn primary" id="save" type="button" title="Save (Ctrl+S)">Save</button>
         </div>
       </header>
 
@@ -155,14 +158,29 @@
       <aside class="side" id="side" aria-label="Details"></aside>
     </div>
 
-    <!-- Save / Load dialog -->
+    <!-- Start screen -->
+    <div class="overlay start" id="start" hidden>
+      <div class="dialog modal-sm" role="dialog" aria-modal="true" aria-labelledby="start-h">
+        <h2 id="start-h">Open a chart</h2>
+        <p class="meta">
+          Your chart lives in a JSON file on this computer. Changes are written to it when you press
+          Save or Ctrl+S.
+        </p>
+        <p class="err" id="start-err" role="alert"></p>
+        <div class="dlg-actions">
+          <button class="btn primary" id="start-open" type="button">Open chart file</button>
+          <button class="btn" id="start-new" type="button">New chart file</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Import / export dialog -->
     <div class="overlay" id="dlg" hidden>
       <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-h">
-        <h2 id="dlg-h">Save and load</h2>
+        <h2 id="dlg-h">Import and export</h2>
         <p class="meta">
-          Everything is one unified nested flowchart. Changes autosave to this browser. Download a
-          JSON backup, or import a chart. Importing replaces the current chart, so download a backup
-          first.
+          Copy or download this chart, or bring in another one. Importing or starting blank
+          disconnects the current file, so the next Save asks where to put the new chart.
         </p>
         <textarea id="dlg-text" rows="10" spellcheck="false" aria-label="Chart data"></textarea>
         <p class="err" id="dlg-err" role="alert"></p>
@@ -178,7 +196,6 @@
             style="display: none"
           />
           <span class="grow"></span>
-          <button class="btn" id="dlg-example" type="button">Load example</button>
           <button class="btn" id="dlg-blank" type="button">Start blank</button>
           <button class="btn" id="dlg-close" type="button">Close</button>
         </div>

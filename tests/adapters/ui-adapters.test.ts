@@ -9,7 +9,11 @@ import type {
 } from '../../src/application/ports.js';
 import { AppStore } from '../../src/application/store.js';
 import { SequenceIdGenerator } from '../../src/adapters/browser/browser-ports.js';
-import { InMemoryStorageAdapter } from '../../src/adapters/storage/memory-storage.js';
+import {
+  InMemoryChartFile,
+  InMemoryChartFiles,
+} from '../../src/adapters/storage/memory-chart-files.js';
+import { InMemoryPreferencesAdapter } from '../../src/adapters/storage/memory-preferences.js';
 import { AppShell } from '../../src/adapters/ui/app-shell.js';
 import { BrowserDialogAdapter } from '../../src/adapters/ui/dialog-adapter.js';
 import { armConfirmButton, escapeHtml, requireElement } from '../../src/adapters/ui/dom-utils.js';
@@ -62,7 +66,11 @@ interface MockFileTransfer extends FileTransferPort {
 }
 
 interface TestHarness {
-  readonly storage: InMemoryStorageAdapter;
+  readonly preferences: InMemoryPreferencesAdapter;
+  readonly files: InMemoryChartFiles;
+  readonly file: InMemoryChartFile;
+  /** Starts the app and opens the chart file from the start screen. */
+  readonly open: () => Promise<void>;
   readonly ids: SequenceIdGenerator;
   readonly clock: FakeClock;
   readonly clipboard: MockClipboard;
@@ -121,17 +129,19 @@ function createPointerEvent(
 
 function createHarness(
   options: {
-    initialDocument?: FlowDocument | null;
     prefersReducedMotion?: boolean;
     theme?: 'light' | 'dark';
     panelPrefs?: { outline: boolean; side: boolean };
   } = {},
 ): TestHarness {
   const ids = new SequenceIdGenerator();
-  const initialDocument =
-    options.initialDocument === undefined ? createSeedDocument(ids) : options.initialDocument;
-  const storage = new InMemoryStorageAdapter({
-    initialDocument,
+  const file = new InMemoryChartFile(
+    'lab.json',
+    serializeDocument(createSeedDocument(new SequenceIdGenerator())),
+  );
+  const files = new InMemoryChartFiles();
+  files.nextOpen = file;
+  const preferences = new InMemoryPreferencesAdapter({
     ...(options.theme ? { theme: options.theme } : {}),
     ...(options.panelPrefs ? { panelPrefs: options.panelPrefs } : {}),
   });
@@ -153,18 +163,25 @@ function createHarness(
   const motion: MotionPreferencePort = {
     prefersReducedMotion: () => options.prefersReducedMotion ?? true,
   };
-  const store = new AppStore({ storage, ids, clock });
+  const store = new AppStore({ files, ids });
   const shell = new AppShell({
     doc: document,
     store,
-    storage,
+    preferences,
     ids,
     clock,
     clipboard,
     fileTransfer,
     motion,
   });
-  return { storage, ids, clock, clipboard, fileTransfer, store, shell };
+  const open = async () => {
+    shell.start();
+    queryRequired<HTMLButtonElement>('#start-open').click();
+    await vi.waitFor(() => {
+      expect(queryRequired<HTMLElement>('#start').hidden).toBe(true);
+    });
+  };
+  return { preferences, files, file, open, ids, clock, clipboard, fileTransfer, store, shell };
 }
 
 function queryRequired<T extends Element>(selector: string): T {
@@ -260,8 +277,8 @@ describe('UI adapters integration (jsdom)', () => {
 
   describe('1. AppShell.start() bootstrap and initial render', () => {
     it('boots into present mode, builds toolbar from NodeTypeRegistry, and renders outline, crumbs, SVG, and sidebar overview', async () => {
-      const { shell, store } = createHarness();
-      await shell.start();
+      const { open, store } = createHarness();
+      await open();
 
       expect(store.getState().mode).toBe('present');
       expect(document.body.dataset.mode).toBe('present');
@@ -294,8 +311,8 @@ describe('UI adapters integration (jsdom)', () => {
 
   describe('2. Mode switching and adding nodes from toolbar', () => {
     it('switches between edit and present modes and adds a step via toolbar button', async () => {
-      const { shell, store } = createHarness();
-      await shell.start();
+      const { open, store } = createHarness();
+      await open();
 
       queryRequired<HTMLButtonElement>('#m-edit').click();
       expect(store.getState().mode).toBe('edit');
@@ -324,8 +341,8 @@ describe('UI adapters integration (jsdom)', () => {
 
   describe('3. Editing node fields, chart title, and undo/redo', () => {
     it('updates node properties and document title, keeps sidebar mounted while typing, and supports undo/redo', async () => {
-      const { shell, store } = createHarness();
-      await shell.start();
+      const { open, store } = createHarness();
+      await open();
       queryRequired<HTMLButtonElement>('#m-edit').click();
 
       const undoBtn = queryRequired<HTMLButtonElement>('#undo');
@@ -387,8 +404,8 @@ describe('UI adapters integration (jsdom)', () => {
 
   describe('4. Edge selection, label editing, flipping, and deletion', () => {
     it('selects an edge, edits its label, flips its direction, and deletes it', async () => {
-      const { shell, store } = createHarness();
-      await shell.start();
+      const { open, store } = createHarness();
+      await open();
       queryRequired<HTMLButtonElement>('#m-edit').click();
 
       const firstEdge = queryRequired<SVGGElement>('#svg .edge[data-from="n1"][data-to="n2"]');
@@ -416,8 +433,8 @@ describe('UI adapters integration (jsdom)', () => {
 
   describe('5. Sub-flow creation, navigation, outline collapse/rename, and + Layer above', () => {
     it('opens sub-flows, navigates via crumbs and outline, collapses/renames layers, wraps in parent layer, and removes sub-flow', async () => {
-      const { shell, store } = createHarness();
-      await shell.start();
+      const { open, store } = createHarness();
+      await open();
       queryRequired<HTMLButtonElement>('#m-edit').click();
 
       // Enter sub-flow via badge click on node n2
@@ -495,8 +512,8 @@ describe('UI adapters integration (jsdom)', () => {
 
   describe('6. Layer linking and LayerPickerController', () => {
     it('opens layer picker, filters layers, links a node, follows link via sidebar and SVG badge, navigates back, and removes link', async () => {
-      const { shell, store } = createHarness();
-      await shell.start();
+      const { open, store } = createHarness();
+      await open();
       queryRequired<HTMLButtonElement>('#m-edit').click();
 
       // Select root node n1
@@ -557,9 +574,9 @@ describe('UI adapters integration (jsdom)', () => {
   });
 
   describe('7. Save/Load dialog', () => {
-    it('handles copy, download, valid JSON load, invalid JSON error, file import, and armed Load Example / Start Blank', async () => {
-      const { shell, store, clipboard, fileTransfer } = createHarness();
-      await shell.start();
+    it('handles copy, download, valid JSON load, invalid JSON error, file import, and Start Blank', async () => {
+      const { open, store, clipboard, fileTransfer } = createHarness();
+      await open();
 
       queryRequired<HTMLButtonElement>('#io').click();
       const dlg = queryRequired<HTMLElement>('#dlg');
@@ -614,27 +631,29 @@ describe('UI adapters integration (jsdom)', () => {
       };
       textarea.value = serializeDocument(customDoc);
       queryRequired<HTMLButtonElement>('#dlg-load').click();
-      expect(dlg.hidden).toBe(true);
+      await vi.waitFor(() => {
+        expect(dlg.hidden).toBe(true);
+      });
       expect(store.getState().doc.title).toBe('Imported Chart');
 
-      // Reopen dialog and test Start Blank armed confirm
+      // Replacing the chart disconnected the file
+      expect(queryRequired('#file-status').textContent).toBe('Not saved to a file');
+      expect(document.querySelector('#dlg-example')).toBeNull();
+
+      // Start Blank asks before discarding the unsaved import
       queryRequired<HTMLButtonElement>('#io').click();
-      const blankBtn = queryRequired<HTMLButtonElement>('#dlg-blank');
-      blankBtn.click();
-      expect(blankBtn.textContent).toBe('Click again to confirm');
-      blankBtn.click();
-      expect(dlg.hidden).toBe(true);
+      queryRequired<HTMLButtonElement>('#dlg-blank').click();
+      expect(queryRequired('#modal-h').textContent).toBe('Discard unsaved changes?');
+      queryRequired<HTMLButtonElement>('#modal-cancel').click();
+      await Promise.resolve();
+      expect(store.getState().doc.title).toBe('Imported Chart');
+      queryRequired<HTMLButtonElement>('#dlg-blank').click();
+      queryRequired<HTMLButtonElement>('#modal-ok').click();
+      await vi.waitFor(() => {
+        expect(dlg.hidden).toBe(true);
+      });
       expect(store.getState().doc.title).toBe('My lab process');
       expect(store.getState().doc.root.nodes).toHaveLength(2);
-
-      // Reopen dialog and test Load Example armed confirm
-      queryRequired<HTMLButtonElement>('#io').click();
-      const exampleBtn = queryRequired<HTMLButtonElement>('#dlg-example');
-      exampleBtn.click();
-      expect(exampleBtn.textContent).toBe('Click again to confirm');
-      exampleBtn.click();
-      expect(dlg.hidden).toBe(true);
-      expect(store.getState().doc.title).toBe('Example: sample lifecycle');
 
       // File import with confirm dialog
       queryRequired<HTMLButtonElement>('#io').click();
@@ -669,8 +688,8 @@ describe('UI adapters integration (jsdom)', () => {
 
   describe('8. Panel toggles, theme toggle, keyboard shortcuts, tooltips, and BrowserDialogAdapter', () => {
     it('toggles panels, switches theme, handles keyboard shortcuts, renders/pins/drags/closes tooltips, and validates modals', async () => {
-      const { shell, store, storage, clock } = createHarness();
-      await shell.start();
+      const { open, store, preferences, clock } = createHarness();
+      await open();
 
       // Panel toggles via buttons and keyboard shortcuts [ and ]
       const tgOutline = queryRequired<HTMLButtonElement>('#tg-outline');
@@ -678,7 +697,7 @@ describe('UI adapters integration (jsdom)', () => {
       tgOutline.click();
       expect(document.documentElement.dataset.outline).toBe('off');
       expect(tgOutline.getAttribute('aria-pressed')).toBe('false');
-      expect(storage.loadPanelPrefs()).toEqual({ outline: false, side: true });
+      expect(preferences.loadPanelPrefs()).toEqual({ outline: false, side: true });
 
       pressKey('[');
       expect(document.documentElement.dataset.outline).toBeUndefined();
@@ -694,7 +713,7 @@ describe('UI adapters integration (jsdom)', () => {
       expect(themeBtn.textContent).toContain('Dark');
       themeBtn.click();
       expect(document.documentElement.dataset.theme).toBe('dark');
-      expect(storage.loadTheme()).toBe('dark');
+      expect(preferences.loadTheme()).toBe('dark');
       expect(themeBtn.textContent).toContain('Light');
       themeBtn.click();
       expect(document.documentElement.dataset.theme).toBe('light');
@@ -801,8 +820,8 @@ describe('UI adapters integration (jsdom)', () => {
 
   describe('9. CanvasRenderer incremental drag, connection, pan, dblclick, and zoom', () => {
     it('supports zoom buttons, wheel zoom, dblclick add step, incremental node drag, connection drag, and canvas pan', async () => {
-      const { shell, store } = createHarness();
-      await shell.start();
+      const { open, store } = createHarness();
+      await open();
       queryRequired<HTMLButtonElement>('#m-edit').click();
 
       const svg = queryRequired<SVGSVGElement>('#svg');
@@ -938,13 +957,15 @@ describe('UI adapters integration (jsdom)', () => {
   describe('10. Additional UI adapter edge cases (splash, flash, dom-utils, toast)', () => {
     it('handles splash animation, flash animation, node link/subflow edge cases, and keyboard navigation', async () => {
       vi.useFakeTimers();
-      const { shell, store } = createHarness({ prefersReducedMotion: false });
+      const { open, store } = createHarness({ prefersReducedMotion: false });
       const svg = queryRequired<SVGSVGElement>('#svg');
       const animateSpy = vi.fn();
       Object.defineProperty(svg, 'animate', { value: animateSpy, configurable: true });
 
       expect(document.getElementById('splash')).not.toBeNull();
-      await shell.start();
+      const opened = open();
+      await vi.advanceTimersByTimeAsync(0);
+      await opened;
 
       // Dismiss splash via timer
       vi.advanceTimersByTime(2100);
@@ -1004,15 +1025,13 @@ describe('UI adapters integration (jsdom)', () => {
 
       // pagehide and resize handlers
       window.dispatchEvent(new Event('resize'));
-      window.dispatchEvent(new Event('pagehide'));
     });
 
     it('handles BrowserDialogAdapter keyboard/backdrop interactions, dom-utils helpers, and ToastController destroy', async () => {
       vi.useFakeTimers();
       const ids = new SequenceIdGenerator();
-      const storage = new InMemoryStorageAdapter({ initialDocument: createSeedDocument(ids) });
       const clock = new FakeClock();
-      const store = new AppStore({ storage, ids, clock });
+      const store = new AppStore({ files: new InMemoryChartFiles(), ids });
 
       // BrowserDialogAdapter Enter, Escape, and backdrop paths
       const dialog = new BrowserDialogAdapter(document);
@@ -1054,33 +1073,122 @@ describe('UI adapters integration (jsdom)', () => {
     });
   });
 
-  describe('10. Autosave timing and saved preferences', () => {
-    it('delays saving while typing in the details panel, and saves when the page closes', async () => {
-      const { shell, store, storage, clock } = createHarness();
-      await shell.start();
+  describe('11. Opening, saving and switching chart files', () => {
+    const status = () => queryRequired('#file-status').textContent;
+    const editTitle = (title: string) => {
       queryRequired<HTMLButtonElement>('#m-edit').click();
-      queryRequired('#svg .node[data-id="n1"]').dispatchEvent(createPointerEvent('pointerdown'));
-      window.dispatchEvent(createPointerEvent('pointerup'));
+      const input = queryRequired<HTMLInputElement>('#title');
+      input.focus();
+      setInputValue(input, title);
+      return input;
+    };
+    const closeTabIsBlocked = () => {
+      const event = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
 
-      const save = vi.spyOn(storage, 'save');
-      const labelInput = queryRequired<HTMLTextAreaElement>('#f-label');
-      labelInput.focus();
+    it('shows the start screen and loads nothing until a file is chosen', async () => {
+      const { shell, store, files, file } = createHarness();
+      shell.start();
 
-      setInputValue(labelInput, 'Sam');
-      setInputValue(labelInput, 'Sample');
-      expect(save).not.toHaveBeenCalled();
-      clock.advanceBy(400);
-      expect(save).toHaveBeenCalledTimes(1);
+      expect(queryRequired<HTMLElement>('#start').hidden).toBe(false);
+      expect(queryRequired('.app').hasAttribute('inert')).toBe(true);
+      expect(store.hasChart()).toBe(false);
+      pressKey('s', { ctrlKey: true });
+      pressKey('[');
+      expect(document.documentElement.dataset.outline).toBeUndefined();
 
-      setInputValue(labelInput, 'Sample received');
-      window.dispatchEvent(new Event('pagehide'));
-      expect(save).toHaveBeenCalledTimes(2);
-      expect(save.mock.lastCall?.[0].root.nodes[0]?.label).toBe('Sample received');
+      // A file that is not a chart is reported and left alone
+      files.nextOpen = new InMemoryChartFile('notes.json', 'hello');
+      queryRequired<HTMLButtonElement>('#start-open').click();
+      await vi.waitFor(() => {
+        expect(queryRequired('#start-err').textContent).toContain('notes.json is not');
+      });
 
-      // The whole typing session is still a single undo step
-      expect(store.undo()).toBe(true);
-      expect(store.getState().doc.root.nodes[0]?.label).toBe('Sample arrives');
-      expect(store.undo()).toBe(false);
+      files.nextOpen = file;
+      queryRequired<HTMLButtonElement>('#start-open').click();
+      await vi.waitFor(() => {
+        expect(status()).toBe('lab.json \u00b7 Saved');
+      });
+      expect(queryRequired('.app').hasAttribute('inert')).toBe(false);
+      expect(file.writes).toHaveLength(0);
+    });
+
+    it('creates a new file from the start screen and switches to edit mode', async () => {
+      const { shell, store, files } = createHarness();
+      shell.start();
+      files.nextNew = new InMemoryChartFile('fresh.json');
+      queryRequired<HTMLButtonElement>('#start-new').click();
+      await vi.waitFor(() => {
+        expect(status()).toBe('fresh.json \u00b7 Saved');
+      });
+      expect(store.getState().mode).toBe('edit');
+    });
+
+    it('explains that other browsers are not supported', () => {
+      const { shell, files } = createHarness();
+      files.supported = false;
+      shell.start();
+
+      expect(queryRequired('#start-err').textContent).toContain('Chrome or Edge');
+      expect(queryRequired<HTMLButtonElement>('#start-open').disabled).toBe(true);
+      expect(queryRequired<HTMLButtonElement>('#start-new').disabled).toBe(true);
+    });
+
+    it('saves with Ctrl+S while typing or with the Save button, and not otherwise', async () => {
+      const { open, file } = createHarness();
+      await open();
+      expect(closeTabIsBlocked()).toBe(false);
+
+      const input = editTitle('Typed title');
+      expect(file.writes).toHaveLength(0);
+      expect(status()).toBe('lab.json \u00b7 Unsaved changes');
+      expect(closeTabIsBlocked()).toBe(true);
+
+      pressKey('s', { ctrlKey: true, target: input });
+      await vi.waitFor(() => {
+        expect(status()).toBe('lab.json \u00b7 Saved');
+      });
+      expect(file.content).toContain('Typed title');
+      expect(closeTabIsBlocked()).toBe(false);
+
+      setInputValue(input, 'Button title');
+      queryRequired<HTMLButtonElement>('#save').click();
+      await vi.waitFor(() => {
+        expect(file.content).toContain('Button title');
+      });
+      expect(file.writes).toHaveLength(2);
+    });
+
+    it('asks before opening another file over unsaved changes', async () => {
+      const { open, store, files } = createHarness();
+      await open();
+      editTitle('Unsaved title').blur();
+
+      const other = createSeedDocument(new SequenceIdGenerator());
+      files.nextOpen = new InMemoryChartFile(
+        'other.json',
+        serializeDocument({ ...other, title: 'Other chart' }),
+      );
+      const openBtn = queryRequired<HTMLButtonElement>('#open-file');
+      openBtn.click();
+      queryRequired<HTMLButtonElement>('#modal-cancel').click();
+      await Promise.resolve();
+      expect(store.getState().doc.title).toBe('Unsaved title');
+
+      openBtn.click();
+      queryRequired<HTMLButtonElement>('#modal-ok').click();
+      await vi.waitFor(() => {
+        expect(status()).toBe('other.json \u00b7 Saved');
+      });
+      expect(store.getState().doc.title).toBe('Other chart');
+
+      files.nextOpen = new InMemoryChartFile('bad.json', 'nope');
+      openBtn.click();
+      await vi.waitFor(() => {
+        expect(queryRequired('#toast').textContent).toContain('bad.json is not');
+      });
     });
 
     it('applies the saved theme and panel visibility on start', async () => {

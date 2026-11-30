@@ -160,6 +160,20 @@ html[data-side='off'] .side {
   background: var(--canvas);
 }
 
+.file-status {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 400 11px var(--mono);
+  color: var(--muted);
+}
+.file-status.unsaved {
+  color: var(--danger);
+}
+
 .seg {
   display: flex;
   border: 1px solid var(--line-strong);
@@ -879,6 +893,9 @@ html[data-side='off'] .side {
 }
 .overlay[hidden] {
   display: none;
+}
+.overlay.start {
+  background: var(--bg);
 }
 .dialog {
   background: var(--panel);

@@ -165,9 +165,9 @@ export class SideRenderer {
               nodeId: state.selection.id,
               patch: { label: target.value },
             },
-            { recordUndo: false, saveMode: 'debounced' },
+            { recordUndo: false },
           );
-          this.store.commitUndoSnapshot();
+          this.store.commitTextEdit();
         } else if (target.id === 'f-who') {
           this.store.dispatch(
             {
@@ -176,9 +176,9 @@ export class SideRenderer {
               nodeId: state.selection.id,
               patch: { who: target.value },
             },
-            { recordUndo: false, saveMode: 'debounced' },
+            { recordUndo: false },
           );
-          this.store.commitUndoSnapshot();
+          this.store.commitTextEdit();
         } else if (target.id === 'f-note') {
           this.store.dispatch(
             {
@@ -187,9 +187,9 @@ export class SideRenderer {
               nodeId: state.selection.id,
               patch: { note: target.value },
             },
-            { recordUndo: false, saveMode: 'debounced' },
+            { recordUndo: false },
           );
-          this.store.commitUndoSnapshot();
+          this.store.commitTextEdit();
         }
       } else if (state.selection?.kind === 'edge' && target.id === 'e-label') {
         this.store.dispatch(
@@ -199,9 +199,9 @@ export class SideRenderer {
             edgeId: state.selection.id,
             label: target.value,
           },
-          { recordUndo: false, saveMode: 'debounced' },
+          { recordUndo: false },
         );
-        this.store.commitUndoSnapshot();
+        this.store.commitTextEdit();
       }
     });
 
@@ -217,7 +217,7 @@ export class SideRenderer {
           nodeId: state.selection.id,
           patch: { type: target.value },
         },
-        { recordUndo: false, saveMode: 'debounced' },
+        { recordUndo: false },
       );
       this.store.commitTextEdit();
     });

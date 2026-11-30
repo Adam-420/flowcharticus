@@ -1,27 +1,34 @@
-import type { FlowDocument, IdGenerator } from '../domain/types.js';
+import type { IdGenerator } from '../domain/types.js';
 
 export type { IdGenerator };
 
-/** Result returned by StoragePort.load, optionally carrying a recovery warning. */
-export interface StorageLoadResult {
-  readonly document: FlowDocument | null;
-  readonly warning?: string;
+/** A chart file the user has chosen. read and write reject when the file cannot be used. */
+export interface ChartFile {
+  readonly name: string;
+  read(): Promise<string>;
+  write(content: string): Promise<void>;
 }
 
-/** Result returned by StoragePort.save, indicating success or a user-facing error. */
-export interface StorageSaveResult {
-  readonly ok: boolean;
-  readonly error?: string;
+/** Port for letting the user choose chart files. Both pickers resolve null when cancelled. */
+export interface ChartFilePort {
+  isSupported(): boolean;
+  pickOpen(): Promise<ChartFile | null>;
+  pickNew(suggestedName: string): Promise<ChartFile | null>;
 }
 
-/** Persistence port for documents, panel layout preferences, and color theme. */
-export interface StoragePort {
-  load(ids: IdGenerator): StorageLoadResult | Promise<StorageLoadResult>;
-  save(doc: FlowDocument): StorageSaveResult | Promise<StorageSaveResult>;
-  loadPanelPrefs?(): { outline: boolean; side: boolean };
-  savePanelPrefs?(prefs: { outline: boolean; side: boolean }): void;
-  loadTheme?(): 'light' | 'dark' | null;
-  saveTheme?(theme: 'light' | 'dark'): void;
+export type ThemePreference = 'light' | 'dark';
+
+export interface PanelPreferences {
+  outline: boolean;
+  side: boolean;
+}
+
+/** Persistence port for panel layout and color theme preferences. */
+export interface PreferencesPort {
+  loadPanelPrefs(): PanelPreferences;
+  savePanelPrefs(prefs: PanelPreferences): void;
+  loadTheme(): ThemePreference | null;
+  saveTheme(theme: ThemePreference): void;
 }
 
 /** Port for writing plain text to the system clipboard. */

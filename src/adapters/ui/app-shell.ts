@@ -3,7 +3,7 @@ import type {
   ClockPort,
   FileTransferPort,
   MotionPreferencePort,
-  StoragePort,
+  PreferencesPort,
 } from '../../application/ports.js';
 import type { AppStore, StoreChangeTopic } from '../../application/store.js';
 import { screenToWorld } from '../../domain/geometry.js';
@@ -17,17 +17,19 @@ import {
   BrowserDialogAdapter,
   LayerPickerController,
   SaveLoadDialogController,
+  confirmDiscard,
 } from './dialog-adapter.js';
 import { escapeHtml, requireElement } from './dom-utils.js';
 import { OutlineRenderer } from './outline-renderer.js';
 import { SideRenderer } from './side-renderer.js';
+import { StartScreenController } from './start-screen.js';
 import { ToastController } from './toast.js';
 import { TooltipController } from './tooltip-controller.js';
 
 export interface AppShellDeps {
   readonly doc: Document;
   readonly store: AppStore;
-  readonly storage: StoragePort;
+  readonly preferences: PreferencesPort;
   readonly ids: IdGenerator;
   readonly clock: ClockPort;
   readonly clipboard: ClipboardPort;
@@ -39,7 +41,7 @@ export interface AppShellDeps {
 export class AppShell {
   private readonly doc: Document;
   private readonly store: AppStore;
-  private readonly storage: StoragePort;
+  private readonly preferences: PreferencesPort;
   private readonly motion: MotionPreferencePort;
   private readonly registry: NodeTypeRegistry;
 
@@ -52,6 +54,7 @@ export class AppShell {
   private readonly tooltip: TooltipController;
   private readonly saveLoadDialog: SaveLoadDialogController;
   private readonly layerPicker: LayerPickerController;
+  private readonly startScreen: StartScreenController;
 
   private readonly titleInput: HTMLInputElement;
   private readonly undoBtn: HTMLButtonElement;
@@ -64,7 +67,7 @@ export class AppShell {
   constructor(deps: AppShellDeps) {
     this.doc = deps.doc;
     this.store = deps.store;
-    this.storage = deps.storage;
+    this.preferences = deps.preferences;
     this.motion = deps.motion;
     this.registry = deps.registry ?? defaultNodeRegistry;
     // Applied first because hidden panels change the size of the canvas
@@ -152,6 +155,12 @@ export class AppShell {
       onFitView: () => this.canvas.fitCurrentView(),
     });
 
+    this.startScreen = new StartScreenController(this.doc, this.store, (created) => {
+      // A new blank chart is for editing; an existing one opens ready to present
+      this.store.setMode(created ? 'edit' : 'present');
+      this.fitNextFrame();
+    });
+
     this.renderToolbarFromRegistry();
     this.bindControls();
     this.bindKeyboardShortcuts();
@@ -161,13 +170,10 @@ export class AppShell {
     this.runSplashAnimation();
   }
 
-  async start(): Promise<void> {
+  start(): void {
     this.store.setMode('present');
-    await this.store.bootstrap();
     this.renderAll();
-    requestAnimationFrame(() => {
-      this.canvas.fitCurrentView();
-    });
+    this.startScreen.show();
   }
 
   renderAll(): void {
@@ -179,15 +185,16 @@ export class AppShell {
     this.tooltip.render();
     this.syncHistoryButtons();
     this.syncTitleInput();
+    this.syncFileStatus();
   }
 
   private applySavedPreferences(): void {
     const { dataset } = this.doc.documentElement;
-    const theme = this.storage.loadTheme?.();
+    const theme = this.preferences.loadTheme();
     if (theme) dataset.theme = theme;
-    const panels = this.storage.loadPanelPrefs?.();
-    if (panels?.outline === false) dataset.outline = 'off';
-    if (panels?.side === false) dataset.side = 'off';
+    const panels = this.preferences.loadPanelPrefs();
+    if (!panels.outline) dataset.outline = 'off';
+    if (!panels.side) dataset.side = 'off';
   }
 
   private renderToolbarFromRegistry(): void {
@@ -206,6 +213,10 @@ export class AppShell {
 
   private bindStoreSubscriptions(): void {
     this.store.subscribe((topics: ReadonlySet<StoreChangeTopic>) => {
+      if (topics.has('doc') || topics.has('file')) {
+        this.syncFileStatus();
+      }
+
       if (topics.has('mode')) {
         this.renderAll();
         if (this.store.getState().mode === 'present') {
@@ -360,7 +371,7 @@ export class AppShell {
     this.titleInput.addEventListener('input', () => {
       this.store.dispatch(
         { type: 'SET_TITLE', title: this.titleInput.value },
-        { recordUndo: false, saveMode: 'debounced' },
+        { recordUndo: false },
       );
     });
     this.titleInput.addEventListener('blur', () => this.store.commitTextEdit());
@@ -378,13 +389,20 @@ export class AppShell {
     this.themeBtn.addEventListener('click', () => {
       const next = this.effectiveTheme() === 'dark' ? 'light' : 'dark';
       this.doc.documentElement.dataset.theme = next;
-      this.storage.saveTheme?.(next);
+      this.preferences.saveTheme(next);
       this.syncThemeButton();
     });
 
     this.mediaQuery?.addEventListener?.('change', () => this.syncThemeButton());
 
-    window.addEventListener('pagehide', () => this.store.flushSave());
+    requireElement(this.doc, 'save').addEventListener('click', () => void this.store.save());
+    requireElement(this.doc, 'open-file').addEventListener('click', () => void this.openAnother());
+
+    window.addEventListener('beforeunload', (event) => {
+      if (this.store.getFileState().unsaved) {
+        event.preventDefault();
+      }
+    });
     window.addEventListener('resize', () => this.canvas.applyView());
   }
 
@@ -392,6 +410,15 @@ export class AppShell {
     window.addEventListener('keydown', (event) => {
       const target = event.target as Element | null;
       const typing = Boolean(target?.matches('input,textarea,select'));
+
+      // Handled first so Ctrl+S works while typing and never opens the browser's "Save page"
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 's') {
+        event.preventDefault();
+        if (!event.repeat && !this.dialog.isOpen()) void this.store.save();
+        return;
+      }
+
+      if (this.startScreen.isOpen()) return;
 
       if (this.dialog.isOpen()) {
         if (event.key === 'Escape') this.dialog.closeIfOpen();
@@ -464,6 +491,35 @@ export class AppShell {
     });
   }
 
+  private async openAnother(): Promise<void> {
+    if (!(await confirmDiscard(this.store, this.dialog))) return;
+    const result = await this.store.openFile();
+    if (result.status === 'ok') {
+      this.fitNextFrame();
+    } else if (result.status === 'failed') {
+      this.store.emitToast(result.error, 9000);
+    }
+  }
+
+  private fitNextFrame(): void {
+    requestAnimationFrame(() => this.canvas.fitCurrentView());
+  }
+
+  private syncFileStatus(): void {
+    const status = requireElement<HTMLElement>(this.doc, 'file-status');
+    const { name, unsaved } = this.store.getFileState();
+    let text = '';
+    if (name !== null) {
+      text = `${name} \u00b7 ${unsaved ? 'Unsaved changes' : 'Saved'}`;
+    } else if (this.store.hasChart()) {
+      text = 'Not saved to a file';
+    }
+    // Only written when it changes, so screen readers are not told the same thing repeatedly
+    if (status.textContent !== text) status.textContent = text;
+    status.title = text;
+    status.classList.toggle('unsaved', unsaved);
+  }
+
   private setMode(mode: AppMode): void {
     this.store.setMode(mode);
   }
@@ -513,7 +569,7 @@ export class AppShell {
     } else {
       ds[which] = 'off';
     }
-    this.storage.savePanelPrefs?.({
+    this.preferences.savePanelPrefs({
       outline: this.isPanelOn('outline'),
       side: this.isPanelOn('side'),
     });

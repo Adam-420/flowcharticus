@@ -1,5 +1,6 @@
-import { createBlankDocument } from '../domain/codec.js';
+import { createBlankDocument, normalizeDocument, serializeDocument } from '../domain/codec.js';
 import { executeCommand, type CommandResult, type DocumentCommand } from '../domain/commands.js';
+import { sanitizeFileName } from '../domain/file-name.js';
 import { fitViewport, snapToGrid } from '../domain/geometry.js';
 import {
   beginPendingEdit,
@@ -31,12 +32,10 @@ import type {
   Selection,
   Viewport,
 } from '../domain/types.js';
-import type { ClockPort, StoragePort, StorageSaveResult } from './ports.js';
+import type { ChartFile, ChartFilePort } from './ports.js';
 
-const SAVE_DEBOUNCE_MS = 400;
-const SAVE_ERROR_THROTTLE_MS = 15_000;
 const DEFAULT_TOAST_DURATION_MS = 3200;
-const BOOTSTRAP_WARNING_DURATION_MS = 9000;
+const SAVE_ERROR_DURATION_MS = 9000;
 const MAX_NAV_BACK = 50;
 const OVERLAP_GUARD_PX = 40;
 const MAX_SPIRAL_STEPS = 40;
@@ -59,7 +58,7 @@ export type TooltipState = {
 
 /** Granular change topics emitted to store subscribers. */
 export type StoreChangeTopic =
-  'doc' | 'selection' | 'navigation' | 'view' | 'mode' | 'tooltip' | 'outline' | 'toast';
+  'doc' | 'selection' | 'navigation' | 'view' | 'mode' | 'tooltip' | 'outline' | 'toast' | 'file';
 
 /** Toast notification payload emitted by AppStore. */
 export interface ToastEvent {
@@ -82,9 +81,8 @@ export interface AppState {
 
 /** Dependencies and optional initial document for constructing an AppStore. */
 export interface AppStoreOptions {
-  readonly storage: StoragePort;
+  readonly files: ChartFilePort;
   readonly ids: IdGenerator;
-  readonly clock: ClockPort;
   readonly registry?: NodeTypeRegistry;
   readonly initialDoc?: FlowDocument;
 }
@@ -92,16 +90,24 @@ export interface AppStoreOptions {
 /** Options controlling undo history and persistence behavior during dispatch. */
 export interface DispatchOptions {
   readonly recordUndo?: boolean;
-  readonly saveMode?: 'immediate' | 'debounced' | 'none';
 }
 
-function isPromiseLike<T>(value: T | Promise<T>): value is Promise<T> {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    'then' in value &&
-    typeof (value as PromiseLike<T>).then === 'function'
-  );
+/** Outcome of an action that involves choosing, reading or writing a chart file. */
+export type FileResult =
+  { readonly status: 'ok' | 'cancelled' } | { readonly status: 'failed'; readonly error: string };
+
+/** The connected chart file, and whether the chart differs from what is in it. */
+export interface FileState {
+  readonly name: string | null;
+  readonly unsaved: boolean;
+}
+
+function failed(prefix: string, error: unknown): FileResult {
+  if (error instanceof Error && error.name === 'NotAllowedError') {
+    return { status: 'failed', error: `${prefix}: permission to use the file was not granted.` };
+  }
+  const detail = error instanceof Error ? error.message : 'unknown error';
+  return { status: 'failed', error: `${prefix}: ${detail}` };
 }
 
 function isSameSelection(first: Selection, second: Selection): boolean {
@@ -120,9 +126,8 @@ function createEmptyPlaceholderDocument(): FlowDocument {
 
 /** Central reactive application store orchestrating document commands, history, navigation, and persistence. */
 export class AppStore {
-  private readonly storage: StoragePort;
+  private readonly files: ChartFilePort;
   private readonly ids: IdGenerator;
-  private readonly clock: ClockPort;
   private readonly registry: NodeTypeRegistry;
 
   private doc: FlowDocument;
@@ -135,38 +140,105 @@ export class AppStore {
   private tooltip: TooltipState = null;
   private history: HistoryState = createHistory();
 
-  private saveTimerId: number | null = null;
-  private lastSaveErrorToastAt: number | null = null;
+  private file: ChartFile | null = null;
+  /** Serialized chart as last read from or written to the file. */
+  private savedContent: string | null = null;
+  private chartLoaded: boolean;
+  /** Changes whenever the chart is swapped, so a slow save cannot reconnect an old file. */
+  private chartGeneration = 0;
+  private saveQueue: Promise<unknown> = Promise.resolve();
+  private picking = false;
 
   private readonly subscribers = new Set<(topics: ReadonlySet<StoreChangeTopic>) => void>();
   private readonly toastListeners = new Set<(event: ToastEvent) => void>();
 
   constructor(options: AppStoreOptions) {
-    this.storage = options.storage;
+    this.files = options.files;
     this.ids = options.ids;
-    this.clock = options.clock;
     this.registry = options.registry ?? defaultNodeRegistry;
     this.doc = options.initialDoc ?? createEmptyPlaceholderDocument();
+    this.chartLoaded = options.initialDoc !== undefined;
   }
 
-  /** Loads the initial document from StoragePort, falling back to a blank document if empty. */
-  async bootstrap(): Promise<void> {
-    const result = await this.storage.load(this.ids);
-    this.clearPendingSaveTimer();
-    this.doc = result.document ?? createBlankDocument(this.ids);
-    this.path = [];
-    this.selection = null;
-    this.views = {};
-    this.navBack = [];
-    this.collapsedLayers = {};
-    this.tooltip = null;
-    this.history = createHistory();
+  /** Whether this browser can read and write chart files. */
+  canUseFiles(): boolean {
+    return this.files.isSupported();
+  }
 
-    this.notify(['doc', 'selection', 'navigation', 'view', 'outline', 'tooltip']);
+  /** Whether a chart has been opened or created yet. */
+  hasChart(): boolean {
+    return this.chartLoaded;
+  }
 
-    if (result.warning) {
-      this.emitToast(result.warning, BOOTSTRAP_WARNING_DURATION_MS);
+  /** The connected file name, and whether there is anything that has not been saved to it. */
+  getFileState(): FileState {
+    const unsaved =
+      this.chartLoaded && (this.file === null || serializeDocument(this.doc) !== this.savedContent);
+    return { name: this.file?.name ?? null, unsaved };
+  }
+
+  /** Lets the user pick a chart file and connects to it. The current chart is kept on failure. */
+  async openFile(): Promise<FileResult> {
+    return this.whilePicking(async () => {
+      const file = await this.files.pickOpen();
+      if (!file) return { status: 'cancelled' };
+
+      const text = await file.read();
+      let doc: FlowDocument | null;
+      try {
+        doc = normalizeDocument(JSON.parse(text), this.ids, this.registry);
+      } catch {
+        doc = null;
+      }
+      if (!doc) {
+        const error = `${file.name} is not a Flow~Charticus chart. It was left unchanged.`;
+        return { status: 'failed', error };
+      }
+
+      this.connect(file, doc);
+      return { status: 'ok' };
+    }, 'Could not open the file');
+  }
+
+  /** Lets the user choose where to create a blank chart, writes it and connects to it. */
+  async createFile(): Promise<FileResult> {
+    return this.whilePicking(async () => {
+      const doc = createBlankDocument(this.ids);
+      const file = await this.files.pickNew(sanitizeFileName(doc.title));
+      if (!file) return { status: 'cancelled' };
+
+      await file.write(serializeDocument(doc, 2));
+      this.connect(file, doc);
+      return { status: 'ok' };
+    }, 'Could not create the file');
+  }
+
+  /** Writes the chart to the connected file, asking where to save it if none is connected. */
+  async save(): Promise<FileResult> {
+    if (!this.chartLoaded) {
+      return { status: 'cancelled' };
     }
+    const result =
+      this.file === null
+        ? await this.saveAsNewFile()
+        : await this.writeChart(this.file, this.chartGeneration);
+
+    if (result.status === 'failed') {
+      this.emitToast(result.error, SAVE_ERROR_DURATION_MS);
+    } else if (result.status === 'ok') {
+      this.emitToast('Saved');
+    }
+    return result;
+  }
+
+  /** Replaces the chart with one that has no file, so the next save cannot overwrite one. */
+  replaceWithoutFile(doc: FlowDocument): void {
+    this.chartGeneration += 1;
+    this.file = null;
+    this.savedContent = null;
+    this.chartLoaded = true;
+    this.dispatch({ type: 'REPLACE_DOCUMENT', doc });
+    this.notify(['file']);
   }
 
   /** Returns a readonly snapshot of the current application state. */
@@ -228,7 +300,6 @@ export class AppStore {
   /** Executes a DocumentCommand, updates derived state, records undo history, and persists changes. */
   dispatch(command: DocumentCommand, options: DispatchOptions = {}): CommandResult {
     const recordUndo = options.recordUndo ?? true;
-    const saveMode = options.saveMode ?? 'immediate';
 
     const prevDoc = this.doc;
     const result = executeCommand(prevDoc, command, this.ids, this.registry);
@@ -247,7 +318,6 @@ export class AppStore {
 
     const topics = new Set<StoreChangeTopic>(['doc', 'outline']);
     this.applyPostCommandConsistency(command, result, topics);
-    this.persistWithMode(saveMode);
     this.notify(topics);
 
     return result;
@@ -258,23 +328,9 @@ export class AppStore {
     this.history = beginPendingEdit(this.history, this.doc);
   }
 
-  /** Adds any pending text-edit snapshot to undo history, leaving a debounced save waiting. */
-  commitUndoSnapshot(): void {
-    this.history = commitPendingEdit(this.history, this.doc);
-  }
-
-  /** Ends a text-editing session: records undo history and saves any pending change now. */
+  /** Ends a text-editing session, adding any pending snapshot to undo history. */
   commitTextEdit(): void {
-    this.commitUndoSnapshot();
-    this.flushSave();
-  }
-
-  /** Immediately runs any pending debounced save timer. */
-  flushSave(): void {
-    if (this.saveTimerId !== null) {
-      this.clearPendingSaveTimer();
-      this.saveNow();
-    }
+    this.history = commitPendingEdit(this.history, this.doc);
   }
 
   /** Reverts to the previous undo snapshot if available, returning true when applied. */
@@ -655,70 +711,74 @@ export class AppStore {
       }
     }
 
-    this.saveNow();
     this.notify(topics);
   }
 
-  private persistWithMode(saveMode: 'immediate' | 'debounced' | 'none'): void {
-    if (saveMode === 'immediate') {
-      this.saveNow();
-    } else if (saveMode === 'debounced') {
-      this.saveDebounced();
+  private connect(file: ChartFile, doc: FlowDocument): void {
+    this.chartGeneration += 1;
+    this.file = file;
+    this.savedContent = serializeDocument(doc);
+    this.chartLoaded = true;
+    this.doc = doc;
+    this.path = [];
+    this.selection = null;
+    this.views = {};
+    this.navBack = [];
+    this.collapsedLayers = {};
+    this.tooltip = null;
+    // Undo must never carry one file's chart into another
+    this.history = createHistory();
+    this.notify(['doc', 'selection', 'navigation', 'view', 'outline', 'tooltip', 'file']);
+  }
+
+  /** Allows one file explorer dialog at a time and turns errors into results. */
+  private async whilePicking(
+    action: () => Promise<FileResult>,
+    errorPrefix: string,
+  ): Promise<FileResult> {
+    if (this.picking) {
+      return { status: 'cancelled' };
     }
-  }
-
-  private clearPendingSaveTimer(): void {
-    if (this.saveTimerId !== null) {
-      this.clock.clearTimeout(this.saveTimerId);
-      this.saveTimerId = null;
-    }
-  }
-
-  private saveDebounced(): void {
-    this.clearPendingSaveTimer();
-    this.saveTimerId = this.clock.setTimeout(() => {
-      this.saveTimerId = null;
-      this.saveNow();
-    }, SAVE_DEBOUNCE_MS);
-  }
-
-  private saveNow(): void {
-    this.clearPendingSaveTimer();
+    this.picking = true;
     try {
-      const outcome = this.storage.save(this.doc);
-      if (isPromiseLike(outcome)) {
-        void outcome.then(
-          (res) => this.handleSaveResult(res),
-          (err: unknown) => this.handleSaveFailure(err),
-        );
-      } else {
-        this.handleSaveResult(outcome);
+      return await action();
+    } catch (error) {
+      return failed(errorPrefix, error);
+    } finally {
+      this.picking = false;
+    }
+  }
+
+  private saveAsNewFile(): Promise<FileResult> {
+    const generation = this.chartGeneration;
+    return this.whilePicking(async () => {
+      const file = await this.files.pickNew(sanitizeFileName(this.doc.title));
+      if (!file || generation !== this.chartGeneration) {
+        return { status: 'cancelled' };
       }
-    } catch (err: unknown) {
-      this.handleSaveFailure(err);
-    }
+      return this.writeChart(file, generation);
+    }, 'Could not save the chart');
   }
 
-  private handleSaveResult(result: StorageSaveResult): void {
-    if (!result.ok) {
-      this.maybeEmitSaveErrorToast(result.error ?? 'Unable to save changes');
-    }
-  }
-
-  private handleSaveFailure(error: unknown): void {
-    const message = error instanceof Error ? error.message : 'Unable to save changes';
-    this.maybeEmitSaveErrorToast(message);
-  }
-
-  private maybeEmitSaveErrorToast(message: string): void {
-    const now = this.clock.now();
-    if (
-      this.lastSaveErrorToastAt === null ||
-      now - this.lastSaveErrorToastAt >= SAVE_ERROR_THROTTLE_MS
-    ) {
-      this.lastSaveErrorToastAt = now;
-      this.emitToast(message);
-    }
+  /** Writes are queued so that an older save can never finish after a newer one. */
+  private writeChart(file: ChartFile, generation: number): Promise<FileResult> {
+    const doc = this.doc;
+    const run = async (): Promise<FileResult> => {
+      try {
+        await file.write(serializeDocument(doc, 2));
+      } catch (error) {
+        return failed(`Could not save to ${file.name}`, error);
+      }
+      if (generation === this.chartGeneration) {
+        this.file = file;
+        this.savedContent = serializeDocument(doc);
+        this.notify(['file']);
+      }
+      return { status: 'ok' };
+    };
+    const result = this.saveQueue.then(run);
+    this.saveQueue = result;
+    return result;
   }
 
   private notify(topics: Iterable<StoreChangeTopic>): void {
