@@ -42,6 +42,16 @@ export interface PreferencesPort {
   saveTheme(theme: ThemePreference): void;
 }
 
+/** Port for showing the app full screen. */
+export interface FullscreenPort {
+  isSupported(): boolean;
+  isActive(): boolean;
+  /** Enters or leaves full screen. A refusal by the browser is ignored. */
+  toggle(): Promise<void>;
+  /** Called whenever full screen starts or ends, including when the user presses Esc. */
+  onChange(listener: () => void): void;
+}
+
 /** Port for writing plain text to the system clipboard. */
 export interface ClipboardPort {
   copyText(text: string): Promise<boolean>;

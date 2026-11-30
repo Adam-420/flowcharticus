@@ -6,6 +6,7 @@ import {
   MediaQueryMotionAdapter,
   SequenceIdGenerator,
   SystemClock,
+  BrowserFullscreenAdapter,
 } from '../../src/adapters/browser/browser-ports.js';
 
 afterEach(() => {
@@ -205,5 +206,29 @@ describe('MediaQueryMotionAdapter', () => {
 
     const motion = new MediaQueryMotionAdapter();
     expect(motion.prefersReducedMotion()).toBe(false);
+  });
+});
+
+describe('BrowserFullscreenAdapter', () => {
+  it('enters and leaves full screen, ignoring a refusal', async () => {
+    const doc = {
+      fullscreenEnabled: true,
+      fullscreenElement: null as object | null,
+      documentElement: { requestFullscreen: vi.fn().mockResolvedValue(undefined) },
+      exitFullscreen: vi.fn().mockRejectedValue(new Error('refused')),
+      addEventListener: vi.fn(),
+    };
+    const adapter = new BrowserFullscreenAdapter(doc as unknown as Document);
+    const listener = vi.fn();
+    adapter.onChange(listener);
+
+    expect(adapter.isSupported()).toBe(true);
+    await adapter.toggle();
+    expect(doc.documentElement.requestFullscreen).toHaveBeenCalled();
+    doc.fullscreenElement = {};
+    expect(adapter.isActive()).toBe(true);
+    await expect(adapter.toggle()).resolves.toBeUndefined();
+    expect(doc.exitFullscreen).toHaveBeenCalled();
+    expect(doc.addEventListener).toHaveBeenCalledWith('fullscreenchange', listener);
   });
 });

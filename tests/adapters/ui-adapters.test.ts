@@ -5,6 +5,7 @@ import type {
   ClipboardPort,
   ClockPort,
   FileTransferPort,
+  FullscreenPort,
   MotionPreferencePort,
   ThemePreference,
 } from '../../src/application/ports.js';
@@ -78,6 +79,7 @@ interface TestHarness {
   readonly fileTransfer: MockFileTransfer;
   readonly store: AppStore;
   readonly shell: AppShell;
+  readonly fullscreen: FullscreenPort;
 }
 
 function loadBodyHtmlFromIndex(): string {
@@ -164,6 +166,19 @@ function createHarness(
   const motion: MotionPreferencePort = {
     prefersReducedMotion: () => options.prefersReducedMotion ?? true,
   };
+  let isFullscreen = false;
+  let fullscreenListener = (): void => {};
+  const fullscreen: FullscreenPort = {
+    isSupported: () => true,
+    isActive: () => isFullscreen,
+    async toggle() {
+      isFullscreen = !isFullscreen;
+      fullscreenListener();
+    },
+    onChange: (listener) => {
+      fullscreenListener = listener;
+    },
+  };
   const store = new AppStore({ files, ids });
   const shell = new AppShell({
     doc: document,
@@ -174,6 +189,7 @@ function createHarness(
     clipboard,
     fileTransfer,
     motion,
+    fullscreen,
   });
   const open = async () => {
     shell.start();
@@ -182,7 +198,19 @@ function createHarness(
       expect(queryRequired<HTMLElement>('#start').hidden).toBe(true);
     });
   };
-  return { preferences, files, file, open, ids, clock, clipboard, fileTransfer, store, shell };
+  return {
+    preferences,
+    files,
+    file,
+    open,
+    ids,
+    clock,
+    clipboard,
+    fileTransfer,
+    store,
+    shell,
+    fullscreen,
+  };
 }
 
 function queryRequired<T extends Element>(selector: string): T {
@@ -492,6 +520,41 @@ describe('UI adapters integration (jsdom)', () => {
       store.select(null);
       pressKey('ArrowRight');
       expect(store.getState().selection).toBeNull();
+    });
+  });
+
+  describe('Corner buttons', () => {
+    it('opens help, blocks shortcuts behind it and closes it', async () => {
+      const harness = createHarness();
+      await harness.open();
+      const help = queryRequired<HTMLElement>('#help');
+      const selection = harness.store.getState().selection;
+
+      queryRequired<HTMLButtonElement>('#help-open').click();
+      expect(help.hidden).toBe(false);
+      pressKey('ArrowRight');
+      expect(harness.store.getState().selection).toEqual(selection);
+
+      pressKey('Escape');
+      expect(help.hidden).toBe(true);
+      queryRequired<HTMLButtonElement>('#help-open').click();
+      queryRequired<HTMLButtonElement>('#help-close').click();
+      expect(help.hidden).toBe(true);
+      queryRequired<HTMLButtonElement>('#help-open').click();
+      help.click();
+      expect(help.hidden).toBe(true);
+    });
+
+    it('toggles full screen', async () => {
+      const harness = createHarness();
+      await harness.open();
+      const button = queryRequired<HTMLButtonElement>('#fullscreen');
+
+      button.click();
+      expect(harness.fullscreen.isActive()).toBe(true);
+      expect(button.getAttribute('aria-pressed')).toBe('true');
+      button.click();
+      expect(button.getAttribute('aria-pressed')).toBe('false');
     });
   });
 

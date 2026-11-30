@@ -2,6 +2,7 @@ import type {
   ClipboardPort,
   ClockPort,
   FileTransferPort,
+  FullscreenPort,
   MotionPreferencePort,
   PreferencesPort,
 } from '../../application/ports.js';
@@ -22,6 +23,7 @@ import {
   confirmDiscard,
 } from './dialog-adapter.js';
 import { escapeHtml, requireElement } from './dom-utils.js';
+import { HelpDialogController } from './help-dialog.js';
 import { OutlineRenderer } from './outline-renderer.js';
 import { PanelSlider, type PanelName } from './panel-slider.js';
 import { SideRenderer } from './side-renderer.js';
@@ -45,6 +47,7 @@ export interface AppShellDeps {
   readonly clipboard: ClipboardPort;
   readonly fileTransfer: FileTransferPort;
   readonly motion: MotionPreferencePort;
+  readonly fullscreen: FullscreenPort;
   readonly registry?: NodeTypeRegistry;
 }
 
@@ -66,6 +69,8 @@ export class AppShell {
   private readonly layerPicker: LayerPickerController;
   private readonly startScreen: StartScreenController;
   private readonly slider: PanelSlider;
+  private readonly help: HelpDialogController;
+  private readonly fullscreen: FullscreenPort;
 
   private readonly titleInput: HTMLInputElement;
   private readonly undoBtn: HTMLButtonElement;
@@ -80,6 +85,7 @@ export class AppShell {
     this.store = deps.store;
     this.preferences = deps.preferences;
     this.motion = deps.motion;
+    this.fullscreen = deps.fullscreen;
     this.registry = deps.registry ?? defaultNodeRegistry;
     // Applied first because hidden panels change the size of the canvas
     this.applySavedPreferences();
@@ -171,9 +177,11 @@ export class AppShell {
     });
 
     this.slider = new PanelSlider(this.doc.documentElement, deps.clock);
+    this.help = new HelpDialogController(this.doc);
 
     this.renderToolbarFromRegistry();
     this.bindControls();
+    this.bindFullscreen();
     this.bindKeyboardShortcuts();
     this.bindStoreSubscriptions();
     this.syncPanelButtons();
@@ -470,6 +478,28 @@ export class AppShell {
     window.addEventListener('resize', () => this.canvas.applyView());
   }
 
+  private bindFullscreen(): void {
+    const button = requireElement<HTMLButtonElement>(this.doc, 'fullscreen');
+    const sync = (): void => {
+      const active = this.fullscreen.isActive();
+      button.setAttribute('aria-pressed', String(active));
+      button.title = active ? 'Leave full screen (Esc)' : 'Full screen';
+      button.setAttribute('aria-label', button.title);
+    };
+    button.hidden = !this.fullscreen.isSupported();
+    sync();
+    button.addEventListener('click', () => {
+      // Otherwise Space or Enter in present mode would press this button again
+      button.blur();
+      void this.fullscreen.toggle();
+    });
+    this.fullscreen.onChange(() => {
+      sync();
+      // A presented chart should fill whatever room there now is
+      if (this.store.getState().mode === 'present') this.fitNextFrame();
+    });
+  }
+
   private bindKeyboardShortcuts(): void {
     window.addEventListener('keydown', (event) => {
       const target = event.target as Element | null;
@@ -483,6 +513,11 @@ export class AppShell {
       }
 
       if (this.startScreen.isOpen()) return;
+
+      if (this.help.isOpen()) {
+        if (event.key === 'Escape') this.help.close();
+        return;
+      }
 
       if (this.dialog.isOpen()) {
         if (event.key === 'Escape') this.dialog.closeIfOpen();

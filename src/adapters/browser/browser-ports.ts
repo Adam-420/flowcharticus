@@ -2,6 +2,7 @@ import type {
   ClipboardPort,
   ClockPort,
   FileTransferPort,
+  FullscreenPort,
   IdGenerator,
   MotionPreferencePort,
 } from '../../application/ports.js';
@@ -146,5 +147,31 @@ export class MediaQueryMotionAdapter implements MotionPreferencePort {
     } catch {
       return false;
     }
+  }
+}
+
+/** FullscreenPort implementation using the browser's Fullscreen API. */
+export class BrowserFullscreenAdapter implements FullscreenPort {
+  constructor(private readonly doc: Document) {}
+
+  isSupported(): boolean {
+    return this.doc.fullscreenEnabled === true;
+  }
+
+  isActive(): boolean {
+    return Boolean(this.doc.fullscreenElement);
+  }
+
+  async toggle(): Promise<void> {
+    try {
+      if (this.isActive()) await this.doc.exitFullscreen();
+      else await this.doc.documentElement.requestFullscreen();
+    } catch {
+      // The button stays as it was, which shows that nothing happened
+    }
+  }
+
+  onChange(listener: () => void): void {
+    this.doc.addEventListener('fullscreenchange', listener);
   }
 }

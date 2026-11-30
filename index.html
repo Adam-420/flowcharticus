@@ -55,6 +55,41 @@
           <button id="m-edit" type="button" aria-pressed="false">Edit</button>
           <button id="m-present" type="button" aria-pressed="true">Present</button>
         </div>
+        <div class="corner">
+          <button class="icon-btn" id="help-open" type="button" title="Help" aria-label="Help">
+            ?
+          </button>
+          <button class="icon-btn" id="fullscreen" type="button">
+            <svg
+              class="enter"
+              width="16"
+              height="16"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.6"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" />
+            </svg>
+            <svg
+              class="leave"
+              width="16"
+              height="16"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.6"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M6 2v4H2M14 6h-4V2M10 14v-4h4M2 10h4v4" />
+            </svg>
+          </button>
+        </div>
         <div class="panels" role="group" aria-label="Panels">
           <button
             class="tgl"
@@ -239,6 +274,77 @@
         <div class="dlg-actions">
           <span class="grow"></span>
           <button class="btn" id="pick-close" type="button">Cancel</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Help -->
+    <div class="overlay" id="help" hidden>
+      <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="help-h">
+        <h2 id="help-h">Help</h2>
+        <div class="help-body" tabindex="0">
+          <h3>Present mode: keyboard</h3>
+          <dl class="keys">
+            <dt><kbd>&larr;</kbd> <kbd>&uarr;</kbd> <kbd>&darr;</kbd> <kbd>&rarr;</kbd></dt>
+            <dd>Move between steps</dd>
+            <dt><kbd>Enter</kbd></dt>
+            <dd>Open the highlighted step&rsquo;s sub-flow</dd>
+            <dt><kbd>Backspace</kbd></dt>
+            <dd>Go up a layer</dd>
+            <dt><kbd>Esc</kbd></dt>
+            <dd>Go up a layer (in full screen, leaves full screen instead)</dd>
+            <dt><kbd>Space</kbd></dt>
+            <dd>Open or close the step&rsquo;s notes; several can stay open</dd>
+            <dt><kbd>L</kbd></dt>
+            <dd>Follow the step&rsquo;s link</dd>
+            <dt><kbd>Alt</kbd> + <kbd>&larr;</kbd></dt>
+            <dd>Return from a link</dd>
+            <dt><kbd>F</kbd></dt>
+            <dd>Fit the chart to the screen</dd>
+          </dl>
+          <h3>Present mode: mouse</h3>
+          <ul>
+            <li>Click a step to see its details.</li>
+            <li>Double-click a step, or click its &#9656; badge, to open the sub-flow.</li>
+            <li>Hover over an <b>i</b> badge to preview notes; click it to pin them.</li>
+            <li>Click a &#8599; badge to jump to the linked layer.</li>
+          </ul>
+          <h3>Getting around</h3>
+          <ul>
+            <li>Drag empty space to pan, and use the scroll wheel to zoom.</li>
+            <li>The trail above the chart and the Layers panel jump to any layer.</li>
+            <li>The logo at the top left returns to the top layer.</li>
+            <li><kbd>[</kbd> and <kbd>]</kbd> hide or show the Layers and Details panels.</li>
+          </ul>
+          <h3>Edit mode</h3>
+          <ul>
+            <li>Add a step with the buttons under the chart, or double-click empty space.</li>
+            <li>Connect steps by dragging the dot under a step onto another step.</li>
+            <li>Drag a step onto another to move it into that step&rsquo;s sub-flow.</li>
+            <li>Select a step or connection to edit it in the Details panel.</li>
+            <li>Rename a layer with the pencil in the Layers panel.</li>
+          </ul>
+          <dl class="keys">
+            <dt><kbd>Ctrl</kbd> + <kbd>C</kbd> / <kbd>X</kbd> / <kbd>V</kbd></dt>
+            <dd>Copy, cut or paste a step and everything under it</dd>
+            <dt><kbd>Ctrl</kbd> + <kbd>Z</kbd> / <kbd>Y</kbd></dt>
+            <dd>Undo or redo</dd>
+            <dt><kbd>Delete</kbd></dt>
+            <dd>Delete the selection</dd>
+            <dt><kbd>Enter</kbd></dt>
+            <dd>Open or add the selected step&rsquo;s sub-flow</dd>
+            <dt><kbd>Esc</kbd></dt>
+            <dd>Clear the selection, then go up a layer</dd>
+          </dl>
+          <h3>Saving</h3>
+          <ul>
+            <li>Nothing is saved until you press Save or <kbd>Ctrl</kbd> + <kbd>S</kbd>.</li>
+            <li>Import / export copies, downloads or brings in a chart.</li>
+          </ul>
+        </div>
+        <div class="dlg-actions">
+          <span class="grow"></span>
+          <button class="btn primary" id="help-close" type="button">Close</button>
         </div>
       </div>
     </div>
