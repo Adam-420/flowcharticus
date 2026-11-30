@@ -251,7 +251,7 @@ export class AppShell {
       }
       if (topics.has('tooltip')) {
         this.tooltip.render();
-        this.canvas.render();
+        this.canvas.syncPinnedBadge();
       }
     });
   }

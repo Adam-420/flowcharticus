@@ -153,6 +153,18 @@ export class CanvasRenderer {
   }
 
   /** Moves only the dragged node and its connections, avoiding a full redraw on every pointer move. */
+  /**
+   * Highlights the pinned info badge without rebuilding the SVG. Replacing the badge under
+   * the cursor makes the browser fire pointerover again, which loops and swallows clicks.
+   */
+  syncPinnedBadge(): void {
+    const tip = this.store.getState().tooltip;
+    for (const nodeEl of Array.from(this.svgEl.querySelectorAll<SVGElement>('.node'))) {
+      const pinned = Boolean(tip?.locked && tip.nodeId === nodeEl.dataset.id);
+      nodeEl.querySelector('.info')?.classList.toggle('on', pinned);
+    }
+  }
+
   private previewNodePosition(nodeId: string, pos: Point): void {
     const nodeEl = this.svgEl.querySelector<SVGGElement>(`.node[data-id="${CSS.escape(nodeId)}"]`);
     if (nodeEl) {

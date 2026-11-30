@@ -751,12 +751,16 @@ describe('UI adapters integration (jsdom)', () => {
       );
       expect(tipEl.hidden).toBe(true);
 
+      // Hovering must leave the badge element in place, or a real browser loops on pointerover
+      const hovered = queryRequired('#svg .node[data-id="n2"] .info');
+      hovered.dispatchEvent(createPointerEvent('pointerover'));
+      expect(queryRequired('#svg .node[data-id="n2"] .info')).toBe(hovered);
+
       // Click .info to pin tooltip
-      queryRequired('#svg .node[data-id="n2"] .info').dispatchEvent(
-        createPointerEvent('pointerdown'),
-      );
+      hovered.dispatchEvent(createPointerEvent('pointerdown'));
       expect(tipEl.hidden).toBe(false);
       expect(tipEl.classList.contains('locked')).toBe(true);
+      expect(hovered.classList.contains('on')).toBe(true);
 
       // Drag pinned tooltip
       tipEl.getBoundingClientRect = () => makeRect(10, 10, 180, 80);
@@ -769,6 +773,7 @@ describe('UI adapters integration (jsdom)', () => {
       queryRequired<HTMLButtonElement>('#tip .tip-x').click();
       expect(tipEl.hidden).toBe(true);
       expect(store.getState().tooltip).toBeNull();
+      expect(hovered.classList.contains('on')).toBe(false);
 
       // Keyboard shortcuts: Ctrl+Z, Ctrl+Y, Delete, Escape
       queryRequired<HTMLButtonElement>('#m-edit').click();
