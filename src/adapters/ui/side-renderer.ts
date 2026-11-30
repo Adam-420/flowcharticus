@@ -111,7 +111,9 @@ export class SideRenderer {
           `<li><b>Notes:</b> steps with notes show an <b>i</b> badge. Hover it to preview, click to pin (then drag the card wherever you like), click again or press Esc to close.</li>` +
           `<li><b>Keys:</b> Delete removes the selection, Esc goes up a layer, Ctrl+Z undoes, [ and ] hide or show the side panels.</li></ul></div>`;
       } else {
-        html += `<div class="sec"><p class="meta">Click a step for details. Hover or click the <b>i</b> badge on a step to read its notes. Click a \u2197 badge to jump to the layer it links to; Back or Alt+\u2190 returns. Click a \u25b8 badge, or double-click a step, to open the flowchart inside it. Esc goes back up.</p></div>`;
+        html +=
+          `<div class="sec"><p class="meta">Click a step for details. Hover or click the <b>i</b> badge on a step to read its notes. Click a \u2197 badge to jump to the layer it links to; Back or Alt+\u2190 returns. Click a \u25b8 badge, or double-click a step, to open the flowchart inside it. Esc goes back up.</p>` +
+          `<p class="meta"><b>Keys:</b> arrows move between steps, Enter opens a sub-flow, Backspace goes up, Space shows notes, L follows a link and F fits the chart.</p></div>`;
       }
     }
 

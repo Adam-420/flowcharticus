@@ -738,6 +738,21 @@ html[data-side='off'] .edge-tgl.right svg {
   stroke: var(--accent);
   stroke-width: 3;
 }
+/* In present mode the highlight marks where the keyboard is */
+[data-mode='present'] .node.sel .shape {
+  filter: drop-shadow(0 0 3px color-mix(in srgb, var(--accent) 30%, transparent));
+  animation: highlight-pulse 2.4s ease-in-out infinite;
+}
+@keyframes highlight-pulse {
+  50% {
+    filter: drop-shadow(0 0 7px color-mix(in srgb, var(--accent) 60%, transparent));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-mode='present'] .node.sel .shape {
+    animation: none;
+  }
+}
 .node.drop .shape > * {
   stroke: var(--accent);
   stroke-width: 3.5;

@@ -298,6 +298,9 @@ describe('UI adapters integration (jsdom)', () => {
       expect(document.querySelectorAll('#svg .node').length).toBe(8);
       expect(document.querySelectorAll('#svg .edge').length).toBe(8);
 
+      // A step starts highlighted for the keyboard; clearing it shows the chart overview
+      expect(document.querySelector('#svg .node.sel')).not.toBeNull();
+      store.select(null);
       const sideText = queryRequired('#side').textContent ?? '';
       expect(sideText).toContain('This chart');
       expect(sideText).toContain('Example: sample lifecycle');
@@ -449,6 +452,45 @@ describe('UI adapters integration (jsdom)', () => {
       clock.advanceBy(40);
       expect(root.hasAttribute('data-sliding-side')).toBe(false);
       expect(root.dataset.side).toBeUndefined();
+    });
+  });
+
+  describe('Present mode keyboard navigation', () => {
+    it('highlights a step, moves with arrows, enters and leaves sub-flows, and ignores edit mode', async () => {
+      const { open, store } = createHarness();
+      await open();
+      const selected = () => store.getState().selection?.id;
+      const first = selected();
+      expect(first).toBeDefined();
+
+      const visited = new Set([first]);
+      for (const key of ['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp']) {
+        pressKey(key);
+        visited.add(selected());
+      }
+      expect(visited.size).toBeGreaterThan(1);
+
+      // Open a sub-flow, then Backspace returns with that step highlighted
+      store.setMode('edit');
+      const parentId = store.getCurrentLayer().layer.nodes[1]!.id;
+      store.enterNode(parentId);
+      store.navigateUp();
+      store.setMode('present');
+      store.select({ kind: 'node', id: parentId });
+      pressKey('Enter');
+      expect(store.getState().path).toEqual([parentId]);
+      pressKey('Backspace');
+      expect(store.getState().path).toEqual([]);
+      expect(selected()).toBe(parentId);
+
+      pressKey(' ');
+      pressKey('f');
+      pressKey('l');
+
+      store.setMode('edit');
+      store.select(null);
+      pressKey('ArrowRight');
+      expect(store.getState().selection).toBeNull();
     });
   });
 

@@ -9,6 +9,7 @@ import type { AppStore, StoreChangeTopic } from '../../application/store.js';
 import { screenToWorld } from '../../domain/geometry.js';
 import { canRedo, canUndo } from '../../domain/history.js';
 import { defaultNodeRegistry, type NodeTypeRegistry } from '../../domain/node-registry.js';
+import { nodeInDirection, startNode, type Direction } from '../../domain/spatial-navigation.js';
 import { findNode } from '../../domain/tree.js';
 import type { AppMode, IdGenerator, LayerPath, NodeTypeId } from '../../domain/types.js';
 import { CanvasRenderer } from './canvas-renderer.js';
@@ -26,6 +27,13 @@ import { SideRenderer } from './side-renderer.js';
 import { StartScreenController } from './start-screen.js';
 import { ToastController } from './toast.js';
 import { TooltipController } from './tooltip-controller.js';
+
+const ARROW_DIRECTIONS: Readonly<Record<string, Direction>> = {
+  ArrowUp: 'up',
+  ArrowDown: 'down',
+  ArrowLeft: 'left',
+  ArrowRight: 'right',
+};
 
 export interface AppShellDeps {
   readonly doc: Document;
@@ -65,6 +73,7 @@ export class AppShell {
   private readonly presentModeBtn: HTMLButtonElement;
   private readonly themeBtn: HTMLButtonElement;
   private readonly mediaQuery: MediaQueryList | null;
+  private lastPath: LayerPath = [];
 
   constructor(deps: AppShellDeps) {
     this.doc = deps.doc;
@@ -259,6 +268,32 @@ export class AppShell {
         this.canvas.syncPinnedBadge();
       }
     });
+    // Registered second, so the screen is up to date before the highlight is placed
+    this.store.subscribe((topics) => {
+      if (topics.has('mode') || topics.has('navigation') || topics.has('doc')) {
+        this.ensureActiveNode();
+      }
+    });
+  }
+
+  /**
+   * Present mode always has an active step for the keyboard to start from. After going up,
+   * that is the step whose sub-flow was just left.
+   */
+  private ensureActiveNode(): void {
+    const state = this.store.getState();
+    const previous = this.lastPath;
+    this.lastPath = state.path;
+    if (state.mode !== 'present') return;
+
+    const { layer } = this.store.getCurrentLayer();
+    const wentUp =
+      previous.length > state.path.length && state.path.every((id, i) => previous[i] === id);
+    const cameFrom = wentUp ? findNode(layer, previous[state.path.length]!) : undefined;
+    const selected =
+      state.selection?.kind === 'node' ? findNode(layer, state.selection.id) : undefined;
+    const next = cameFrom ?? (selected ? undefined : startNode(layer));
+    if (next) this.store.select({ kind: 'node', id: next.id });
   }
 
   private isTypingInSide(): boolean {
@@ -475,6 +510,8 @@ export class AppShell {
       }
 
       const state = this.store.getState();
+      if (state.mode === 'present' && this.handlePresentKey(event)) return;
+
       if (event.key === 'Delete' || event.key === 'Backspace') {
         if (state.mode === 'edit' && state.selection) {
           event.preventDefault();
@@ -498,6 +535,59 @@ export class AppShell {
         }
       }
     });
+  }
+
+  /** Keyboard navigation, which only present mode has. Returns true if the key was used. */
+  private handlePresentKey(event: KeyboardEvent): boolean {
+    if (event.altKey || event.ctrlKey || event.metaKey) return false;
+    const state = this.store.getState();
+    const selectedId = state.selection?.kind === 'node' ? state.selection.id : null;
+    const direction = ARROW_DIRECTIONS[event.key];
+    const onButton = (event.target as Element | null)?.closest<HTMLElement>('button');
+
+    if (direction) {
+      event.preventDefault();
+      // A button left focused by an earlier click would otherwise take the next Enter or Space
+      onButton?.blur();
+      this.moveHighlight(direction);
+    } else if (event.key === 'Backspace') {
+      event.preventDefault();
+      this.handleNavigateUp();
+    } else if (event.key === 'Escape') {
+      if (state.tooltip) this.store.hideTooltip();
+      else this.handleNavigateUp();
+    } else if (event.key.toLowerCase() === 'f') {
+      this.canvas.fitCurrentView();
+    } else if (event.key.toLowerCase() === 'l' && selectedId) {
+      if (!this.store.followLink(selectedId)) this.store.emitToast('This step has no link');
+    } else if (event.key === ' ' && selectedId && !onButton) {
+      event.preventDefault();
+      this.toggleNotes(selectedId);
+    } else {
+      return false;
+    }
+    return true;
+  }
+
+  private moveHighlight(direction: Direction): void {
+    const { layer } = this.store.getCurrentLayer();
+    const { selection } = this.store.getState();
+    const current = selection?.kind === 'node' ? findNode(layer, selection.id) : undefined;
+    const next = current ? nodeInDirection(layer, current.id, direction) : startNode(layer);
+    if (!next) return;
+    this.store.hideTooltip();
+    this.store.select({ kind: 'node', id: next.id });
+    this.keepNodeInView(next.id);
+  }
+
+  private toggleNotes(nodeId: string): void {
+    if (this.store.getState().tooltip?.nodeId === nodeId) {
+      this.store.hideTooltip();
+    } else if (findNode(this.store.getCurrentLayer().layer, nodeId)?.note.trim()) {
+      this.store.showTooltip(nodeId, true);
+    } else {
+      this.store.emitToast('This step has no notes');
+    }
   }
 
   private async openAnother(): Promise<void> {
@@ -602,16 +692,23 @@ export class AppShell {
     if (!animate) requestAnimationFrame(follow);
   }
 
-  /** Pans left just far enough if the narrower canvas now cuts off the node. */
+  /** Pans just far enough if the node is cut off by the edge of the canvas. */
   private keepNodeInView(nodeId: string): void {
     const node = findNode(this.store.getCurrentLayer().layer, nodeId);
     const rect = this.canvas.getViewportRect();
     if (!node || rect.width <= 0) return;
     const view = this.store.getOrFitView(rect);
-    const halfWidth = this.registry.get(node.type).size.width / 2;
-    const overflow = view.x + (node.x + halfWidth) * view.k + 16 - rect.width;
-    if (overflow > 0) {
-      this.store.setView({ ...view, x: view.x - overflow });
+    const { size } = this.registry.get(node.type);
+    const shift = (centre: number, half: number, length: number): number => {
+      const overFar = centre + half + 16 - length;
+      const overNear = 16 - (centre - half);
+      if (overNear > 0) return overNear;
+      return overFar > 0 ? -overFar : 0;
+    };
+    const dx = shift(view.x + node.x * view.k, (size.width / 2) * view.k, rect.width);
+    const dy = shift(view.y + node.y * view.k, (size.height / 2) * view.k, rect.height);
+    if (dx !== 0 || dy !== 0) {
+      this.store.setView({ ...view, x: view.x + dx, y: view.y + dy });
     } else {
       this.canvas.applyView();
     }
