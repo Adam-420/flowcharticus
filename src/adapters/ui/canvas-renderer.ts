@@ -71,7 +71,7 @@ export class CanvasRenderer {
       nodeById.set(node.id, node);
     }
 
-    const view = this.store.getView(this.getViewportRect());
+    const view = this.store.getOrFitView(this.getViewportRect());
     let html =
       `<defs>` +
       `<marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="mk" d="M0 0L10 5L0 10z"/></marker>` +
@@ -109,7 +109,7 @@ export class CanvasRenderer {
   }
 
   applyView(view?: Viewport): void {
-    const v = view ?? this.store.getView(this.getViewportRect());
+    const v = view ?? this.store.getOrFitView(this.getViewportRect());
     const world = this.svgEl.querySelector<SVGGElement>('#world');
     if (world) {
       world.setAttribute('transform', `translate(${v.x} ${v.y}) scale(${v.k})`);
@@ -140,7 +140,7 @@ export class CanvasRenderer {
 
   zoomAtCenter(factor: number): void {
     const rect = this.svgEl.getBoundingClientRect();
-    const view = this.store.getView(this.getViewportRect());
+    const view = this.store.getOrFitView(this.getViewportRect());
     const next = zoomViewportAt(view, rect.width / 2, rect.height / 2, factor);
     this.store.setView(next);
   }
@@ -150,7 +150,7 @@ export class CanvasRenderer {
     this.applyView(fitted);
   }
 
-  /** O(1) incremental DOM update during node drag — avoids full svg.innerHTML teardown at 60fps. */
+  /** Moves only the dragged node and its connections, avoiding a full redraw on every pointer move. */
   private previewNodePosition(nodeId: string, pos: Point): void {
     const nodeEl = this.svgEl.querySelector<SVGGElement>(`.node[data-id="${CSS.escape(nodeId)}"]`);
     if (nodeEl) {
@@ -188,7 +188,7 @@ export class CanvasRenderer {
     }
   }
 
-  /** O(1) incremental DOM update during edge connection drag. */
+  /** Updates the temporary connection line and target highlight without redrawing the canvas. */
   private previewConnection(fromNodeId: string, toPoint: Point, hoverNodeId: string | null): void {
     const world = this.svgEl.querySelector<SVGGElement>('#world');
     const { layer } = this.store.getCurrentLayer();
@@ -294,7 +294,7 @@ export class CanvasRenderer {
     const rect = this.svgEl.getBoundingClientRect();
     return {
       layer: this.store.getCurrentLayer().layer,
-      view: this.store.getView(this.getViewportRect()),
+      view: this.store.getOrFitView(this.getViewportRect()),
       rectOrigin: { x: rect.left, y: rect.top },
       mode: this.store.getState().mode,
       registry: this.registry,
@@ -545,7 +545,7 @@ export class CanvasRenderer {
         return;
       }
       const rect = this.svgEl.getBoundingClientRect();
-      const view = this.store.getView(this.getViewportRect());
+      const view = this.store.getOrFitView(this.getViewportRect());
       const world = screenToWorld(event.clientX, event.clientY, rect.left, rect.top, view);
       const result = this.store.dispatch({
         type: 'ADD_NODE',
@@ -564,7 +564,7 @@ export class CanvasRenderer {
       (event) => {
         event.preventDefault();
         const rect = this.svgEl.getBoundingClientRect();
-        const view = this.store.getView(this.getViewportRect());
+        const view = this.store.getOrFitView(this.getViewportRect());
         const next = zoomViewportAt(
           view,
           event.clientX - rect.left,

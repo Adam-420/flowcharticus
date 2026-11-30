@@ -118,7 +118,7 @@ export class TooltipController {
     if (!node) return null;
     const spec = this.registry.get(node.type);
     const badgePos = spec.infoBadgePos(spec.size);
-    const view = this.store.getView(this.getViewportRect());
+    const view = this.store.getOrFitView(this.getViewportRect());
     return worldToScreen(node.x + badgePos.x, node.y + badgePos.y, view);
   }
 

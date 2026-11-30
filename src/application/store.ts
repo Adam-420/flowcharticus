@@ -191,22 +191,13 @@ export class AppStore {
     };
   }
 
-  /** Resolves the current LayerContext, resetting path to root if it has become invalid. */
+  /** Resolves the LayerContext for the current path, falling back to root. Does not change state. */
   getCurrentLayer(): LayerContext {
-    const context = getLayerAt(this.doc, this.path);
-    if (context !== null) {
-      return context;
-    }
-    this.path = [];
-    const rootContext = getLayerAt(this.doc, []);
-    if (rootContext === null) {
-      return { layer: this.doc.root, parents: [] };
-    }
-    return rootContext;
+    return getLayerAt(this.doc, this.path) ?? { layer: this.doc.root, parents: [] };
   }
 
   /** Returns the cached viewport for the current layer, or computes and caches it via fitViewport. */
-  getView(viewportRect: Rect): Viewport {
+  getOrFitView(viewportRect: Rect): Viewport {
     const context = this.getCurrentLayer();
     const key = pathKey(this.path);
     const existing = this.views[key];
@@ -220,7 +211,6 @@ export class AppStore {
 
   /** Updates the cached viewport for the current layer and notifies 'view' subscribers. */
   setView(view: Viewport): void {
-    this.getCurrentLayer();
     const key = pathKey(this.path);
     this.views = { ...this.views, [key]: view };
     this.notify(['view']);
@@ -275,9 +265,14 @@ export class AppStore {
     this.history = beginPendingEdit(this.history, this.doc);
   }
 
-  /** Commits any pending text-edit snapshot if the document changed, and flushes pending debounced saves. */
-  commitTextEdit(): void {
+  /** Adds any pending text-edit snapshot to undo history, leaving a debounced save waiting. */
+  commitUndoSnapshot(): void {
     this.history = commitPendingEdit(this.history, this.doc);
+  }
+
+  /** Ends a text-editing session: records undo history and saves any pending change now. */
+  commitTextEdit(): void {
+    this.commitUndoSnapshot();
     this.flushSave();
   }
 
@@ -453,7 +448,6 @@ export class AppStore {
 
   /** Shows or locks the info tooltip for a node in the current layer. */
   showTooltip(nodeId: string, locked: boolean): void {
-    this.getCurrentLayer();
     this.tooltip = {
       nodeId,
       layerKey: pathKey(this.path),

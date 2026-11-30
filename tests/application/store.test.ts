@@ -120,7 +120,7 @@ describe('AppStore', () => {
     expect(toasts).toEqual([{ message: 'Recovered from backup', durationMs: 9000 }]);
   });
 
-  it('resets invalid path to root when getCurrentLayer is called', () => {
+  it('resets the path to root when a command removes the current layer', () => {
     const childLayer: Layer = { nodes: [makeNode('c1')], edges: [] };
     const doc = makeDoc([makeNode('p1', { child: childLayer })]);
     const store = new AppStore({
@@ -155,18 +155,18 @@ describe('AppStore', () => {
     store.subscribe((topics) => topicsLog.push(topics));
 
     const rect = { width: 800, height: 600 };
-    const computed = store.getView(rect);
-    expect(store.getView(rect)).toBe(computed);
+    const computed = store.getOrFitView(rect);
+    expect(store.getOrFitView(rect)).toBe(computed);
     expect(topicsLog).toHaveLength(0);
 
     const customView = { x: 42, y: 84, k: 1.5 };
     store.setView(customView);
-    expect(store.getView(rect)).toEqual(customView);
+    expect(store.getOrFitView(rect)).toEqual(customView);
     expect(topicsLog.some((t) => t.has('view'))).toBe(true);
 
     const reset = store.resetCurrentView(rect);
     expect(reset).toEqual(computed);
-    expect(store.getView(rect)).toEqual(computed);
+    expect(store.getOrFitView(rect)).toEqual(computed);
 
     store.clearAllViews();
     expect(store.getState().views).toEqual({});

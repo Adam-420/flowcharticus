@@ -1,5 +1,4 @@
 import type {
-  AlertDialogOptions,
   ClipboardPort,
   ConfirmDialogOptions,
   DialogPort,
@@ -18,7 +17,7 @@ import type { IdGenerator, LayerPath } from '../../domain/types.js';
 import { sanitizeJsonFilename } from '../browser/browser-ports.js';
 import { armConfirmButton, escapeHtml, requireElement } from './dom-utils.js';
 
-/** Accessible in-app modal adapter replacing blocking window.prompt/confirm/alert. */
+/** Accessible in-app modal adapter replacing blocking window.prompt/confirm. */
 export class BrowserDialogAdapter implements DialogPort {
   private readonly overlay: HTMLElement;
   private readonly titleEl: HTMLElement;
@@ -141,38 +140,6 @@ export class BrowserDialogAdapter implements DialogPort {
       this.activeClose = onCancel;
       this.okBtn.addEventListener('click', onOk);
       this.cancelBtn.addEventListener('click', onCancel);
-      this.overlay.addEventListener('click', onBackdrop);
-      this.okBtn.focus();
-    });
-  }
-
-  alert(options: AlertDialogOptions): Promise<void> {
-    return new Promise((resolve) => {
-      this.openBase(options.title, options.message);
-      this.inputEl.hidden = true;
-      this.cancelBtn.hidden = true;
-      this.okBtn.textContent = 'OK';
-      this.okBtn.className = 'btn primary';
-
-      const cleanup = () => {
-        this.overlay.hidden = true;
-        this.okBtn.removeEventListener('click', onOk);
-        this.overlay.removeEventListener('click', onBackdrop);
-        this.activeClose = null;
-      };
-
-      const onOk = () => {
-        cleanup();
-        resolve();
-      };
-      const onBackdrop = (event: MouseEvent) => {
-        if (event.target === this.overlay) {
-          onOk();
-        }
-      };
-
-      this.activeClose = onOk;
-      this.okBtn.addEventListener('click', onOk);
       this.overlay.addEventListener('click', onBackdrop);
       this.okBtn.focus();
     });

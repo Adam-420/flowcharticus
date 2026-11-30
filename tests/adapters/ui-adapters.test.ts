@@ -122,11 +122,17 @@ function createPointerEvent(
 function createHarness(options: {
   initialDocument?: FlowDocument | null;
   prefersReducedMotion?: boolean;
+  theme?: 'light' | 'dark';
+  panelPrefs?: { outline: boolean; side: boolean };
 } = {}): TestHarness {
   const ids = new SequenceIdGenerator();
   const initialDocument =
     options.initialDocument === undefined ? createSeedDocument(ids) : options.initialDocument;
-  const storage = new InMemoryStorageAdapter({ initialDocument });
+  const storage = new InMemoryStorageAdapter({
+    initialDocument,
+    ...(options.theme ? { theme: options.theme } : {}),
+    ...(options.panelPrefs ? { panelPrefs: options.panelPrefs } : {}),
+  });
   const clock = new FakeClock();
   const clipboard: MockClipboard = {
     copied: [],
@@ -752,7 +758,7 @@ describe('UI adapters integration (jsdom)', () => {
       clock.advanceBy(500);
       expect(queryRequired('#toast').classList.contains('on')).toBe(false);
 
-      // BrowserDialogAdapter prompt validation, confirm, and alert
+      // BrowserDialogAdapter prompt validation and confirm
       const dialog = new BrowserDialogAdapter(document);
       const promptPromise = dialog.prompt({
         title: 'Rename item',
@@ -772,14 +778,6 @@ describe('UI adapters integration (jsdom)', () => {
       });
       queryRequired<HTMLButtonElement>('#modal-cancel').click();
       await expect(confirmPromise).resolves.toBe(false);
-
-      const alertPromise = dialog.alert({
-        title: 'Heads up',
-        message: 'Done!',
-      });
-      expect(queryRequired<HTMLButtonElement>('#modal-cancel').hidden).toBe(true);
-      queryRequired<HTMLButtonElement>('#modal-ok').click();
-      await expect(alertPromise).resolves.toBeUndefined();
     });
   });
 
@@ -793,16 +791,16 @@ describe('UI adapters integration (jsdom)', () => {
       const rect = { width: 800, height: 600 };
 
       // Zoom in, zoom out, zoom fit
-      const initialK = store.getView(rect).k;
+      const initialK = store.getOrFitView(rect).k;
       queryRequired<HTMLButtonElement>('#z-in').click();
-      const zoomedInK = store.getView(rect).k;
+      const zoomedInK = store.getOrFitView(rect).k;
       expect(zoomedInK).toBeGreaterThan(initialK);
 
       queryRequired<HTMLButtonElement>('#z-out').click();
-      expect(store.getView(rect).k).toBeLessThan(zoomedInK);
+      expect(store.getOrFitView(rect).k).toBeLessThan(zoomedInK);
 
       queryRequired<HTMLButtonElement>('#z-fit').click();
-      const fittedK = store.getView(rect).k;
+      const fittedK = store.getOrFitView(rect).k;
 
       // Wheel zoom
       svg.dispatchEvent(
@@ -814,7 +812,7 @@ describe('UI adapters integration (jsdom)', () => {
           cancelable: true,
         }),
       );
-      expect(store.getView(rect).k).toBeGreaterThan(fittedK);
+      expect(store.getOrFitView(rect).k).toBeGreaterThan(fittedK);
 
       // Double-click empty canvas in edit mode adds a step
       const countBefore = store.getCurrentLayer().layer.nodes.length;
@@ -854,16 +852,16 @@ describe('UI adapters integration (jsdom)', () => {
       expect(store.getCurrentLayer().layer.nodes.length).toBe(nodesBeforeConnect + 1);
 
       // Canvas pan: pointerdown on empty SVG -> pointermove -> pointerup
-      const viewBeforePan = store.getView(rect);
+      const viewBeforePan = store.getOrFitView(rect);
       svg.dispatchEvent(createPointerEvent('pointerdown', { clientX: 50, clientY: 50 }));
       window.dispatchEvent(createPointerEvent('pointermove', { clientX: 110, clientY: 90 }));
-      expect(store.getView(rect).x).toBe(viewBeforePan.x + 60);
-      expect(store.getView(rect).y).toBe(viewBeforePan.y + 40);
+      expect(store.getOrFitView(rect).x).toBe(viewBeforePan.x + 60);
+      expect(store.getOrFitView(rect).y).toBe(viewBeforePan.y + 40);
       window.dispatchEvent(createPointerEvent('pointerup', { clientX: 110, clientY: 90 }));
 
       // Connect handle to another node (commitAddEdge)
       queryRequired<HTMLButtonElement>('#z-fit').click();
-      const view = store.getView(rect);
+      const view = store.getOrFitView(rect);
       const nodeA = store.getCurrentLayer().layer.nodes.find((n) => n.id === 'n1');
       const nodeB = store.getCurrentLayer().layer.nodes.find((n) => n.id === 'n3');
       if (!nodeA || !nodeB) throw new Error('Expected seed nodes n1 and n3');
@@ -899,7 +897,7 @@ describe('UI adapters integration (jsdom)', () => {
       expect(store.getState().path).toEqual(['n3']);
       const childNode = store.getCurrentLayer().layer.nodes[0];
       if (!childNode) throw new Error('Expected child node in n3');
-      const childView = store.getView(rect);
+      const childView = store.getOrFitView(rect);
       queryRequired(`#svg .node[data-id="${childNode.id}"]`).dispatchEvent(
         createPointerEvent('pointerdown', {
           clientX: childView.x + childNode.x * childView.k,
@@ -997,10 +995,6 @@ describe('UI adapters integration (jsdom)', () => {
       queryRequired('#modal').dispatchEvent(new MouseEvent('click', { bubbles: true }));
       await expect(p2).resolves.toBe(false);
 
-      const p3 = dialog.alert({ title: 'Alert', message: 'Info' });
-      queryRequired('#modal').dispatchEvent(new MouseEvent('click', { bubbles: true }));
-      await expect(p3).resolves.toBeUndefined();
-
       // dom-utils helpers
       expect(escapeHtml(null)).toBe('');
       expect(escapeHtml('<a&"b">')).toBe('&lt;a&amp;&quot;b&quot;&gt;');
@@ -1023,6 +1017,49 @@ describe('UI adapters integration (jsdom)', () => {
       expect(toastEl.classList.contains('on')).toBe(true);
       toast.destroy();
       expect(toastEl.classList.contains('on')).toBe(false);
+    });
+  });
+
+  describe('10. Autosave timing and saved preferences', () => {
+    it('delays saving while typing in the details panel, and saves when the page closes', async () => {
+      const { shell, store, storage, clock } = createHarness();
+      await shell.start();
+      queryRequired<HTMLButtonElement>('#m-edit').click();
+      queryRequired('#svg .node[data-id="n1"]').dispatchEvent(createPointerEvent('pointerdown'));
+      window.dispatchEvent(createPointerEvent('pointerup'));
+
+      const save = vi.spyOn(storage, 'save');
+      const labelInput = queryRequired<HTMLTextAreaElement>('#f-label');
+      labelInput.focus();
+
+      setInputValue(labelInput, 'Sam');
+      setInputValue(labelInput, 'Sample');
+      expect(save).not.toHaveBeenCalled();
+      clock.advanceBy(400);
+      expect(save).toHaveBeenCalledTimes(1);
+
+      setInputValue(labelInput, 'Sample received');
+      window.dispatchEvent(new Event('pagehide'));
+      expect(save).toHaveBeenCalledTimes(2);
+      expect(save.mock.lastCall?.[0].root.nodes[0]?.label).toBe('Sample received');
+
+      // The whole typing session is still a single undo step
+      expect(store.undo()).toBe(true);
+      expect(store.getState().doc.root.nodes[0]?.label).toBe('Sample arrives');
+      expect(store.undo()).toBe(false);
+    });
+
+    it('applies the saved theme and panel visibility on start', async () => {
+      const { shell } = createHarness({
+        theme: 'dark',
+        panelPrefs: { outline: false, side: true },
+      });
+      await shell.start();
+
+      expect(document.documentElement.dataset.theme).toBe('dark');
+      expect(document.documentElement.dataset.outline).toBe('off');
+      expect(document.documentElement.dataset.side).toBeUndefined();
+      expect(queryRequired('#tg-outline').getAttribute('aria-pressed')).toBe('false');
     });
   });
 });

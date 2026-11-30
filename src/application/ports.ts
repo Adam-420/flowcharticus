@@ -51,17 +51,10 @@ export interface ConfirmDialogOptions {
   readonly danger?: boolean;
 }
 
-/** Options accepted by DialogPort.alert. */
-export interface AlertDialogOptions {
-  readonly title: string;
-  readonly message: string;
-}
-
 /** Port for non-blocking in-app modal dialogs replacing native browser prompts. */
 export interface DialogPort {
   prompt(options: PromptDialogOptions): Promise<string | null>;
   confirm(options: ConfirmDialogOptions): Promise<boolean>;
-  alert(options: AlertDialogOptions): Promise<void>;
 }
 
 /** Port abstracting wall-clock time and scheduled timers for deterministic testing. */

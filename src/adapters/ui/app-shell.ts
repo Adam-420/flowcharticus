@@ -67,6 +67,8 @@ export class AppShell {
     this.storage = deps.storage;
     this.motion = deps.motion;
     this.registry = deps.registry ?? defaultNodeRegistry;
+    // Applied first because hidden panels change the size of the canvas
+    this.applySavedPreferences();
 
     this.titleInput = requireElement<HTMLInputElement>(this.doc, 'title');
     this.undoBtn = requireElement<HTMLButtonElement>(this.doc, 'undo');
@@ -175,6 +177,15 @@ export class AppShell {
     this.syncTitleInput();
   }
 
+  private applySavedPreferences(): void {
+    const { dataset } = this.doc.documentElement;
+    const theme = this.storage.loadTheme?.();
+    if (theme) dataset.theme = theme;
+    const panels = this.storage.loadPanelPrefs?.();
+    if (panels?.outline === false) dataset.outline = 'off';
+    if (panels?.side === false) dataset.side = 'off';
+  }
+
   private renderToolbarFromRegistry(): void {
     const toolbar = requireElement<HTMLElement>(this.doc, 'toolbar');
     const buttons = this.registry
@@ -247,7 +258,7 @@ export class AppShell {
   private handleEnterNode(nodeId: string): void {
     const { layer } = this.store.getCurrentLayer();
     const node = findNode(layer, nodeId);
-    const view = this.store.getView(this.canvas.getViewportRect());
+    const view = this.store.getOrFitView(this.canvas.getViewportRect());
     const originX = node ? view.x + node.x * view.k : this.canvas.getViewportRect().width / 2;
     const originY = node ? view.y + node.y * view.k : this.canvas.getViewportRect().height / 2;
 
@@ -277,7 +288,7 @@ export class AppShell {
     if (this.store.getState().mode !== 'edit') return;
     const svg = requireElement<SVGSVGElement>(this.doc, 'svg');
     const rect = svg.getBoundingClientRect();
-    const view = this.store.getView(this.canvas.getViewportRect());
+    const view = this.store.getOrFitView(this.canvas.getViewportRect());
     const centerWorld = screenToWorld(
       rect.left + rect.width / 2,
       rect.top + (rect.height - 90) / 2,

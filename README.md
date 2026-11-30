@@ -4,12 +4,12 @@ A recursive, multi-layer flowchart editor and presenter that builds to a single 
 
 ## Quick Start
 
-You need [Node.js](https://nodejs.org/) installed.
+You need [Node.js](https://nodejs.org/) installed: version 22.12 or newer within 22, version 24, or version 26 and later.
 
 ```bash
 npm install            # Install dev/build/test tools (first time only)
 npm run dev            # Live preview that refreshes as you save
-npm test               # Run all 129 unit & UI integration tests
+npm test               # Run the unit & UI integration tests
 npm run test:coverage  # Run tests with v8 coverage report
 npm run build          # Typecheck + build standalone dist/FlowCharticus.html
 ```
@@ -29,6 +29,7 @@ Flow~Charticus v5 follows a strict **Hexagonal Architecture (Ports & Adapters)**
 |---|---|
 | Colours, fonts, spacing, dark/light theme | `src/adapters/ui/styles.css` |
 | Shapes (sizes, labels, icons, or adding a new shape) | `src/domain/node-registry.ts` |
+| Shape colours (a new shape needs its own `.t-<id>` rule, or it draws solid black) | `src/adapters/ui/styles.css` |
 | The built-in lab example chart or blank chart | `src/domain/codec.ts` |
 | How arrows curve, text wraps, or snapping works | `src/domain/geometry.ts` |
 | How actions behave (add, move, nest, delete, link) | `src/domain/commands.ts` |

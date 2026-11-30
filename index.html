@@ -5,17 +5,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <title>Flow~Charticus v5</title>
-  <script>
-    try {
-      var _t = localStorage.getItem('flowcharticus-theme');
-      if (_t === 'light' || _t === 'dark') document.documentElement.dataset.theme = _t;
-    } catch (e) {}
-    try {
-      var _p = JSON.parse(localStorage.getItem('flowcharticus-panels') || '{}');
-      if (_p.outline === false) document.documentElement.dataset.outline = 'off';
-      if (_p.side === false) document.documentElement.dataset.side = 'off';
-    } catch (e) {}
-  </script>
 </head>
 <body data-mode="present">
   <div id="splash" aria-hidden="true">
