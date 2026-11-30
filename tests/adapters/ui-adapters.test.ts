@@ -721,6 +721,27 @@ describe('UI adapters integration (jsdom)', () => {
         expect(edge.getAttribute('aria-expanded')).toBe('true');
       }
 
+      // Clicking a node in edit mode reopens a hidden details panel; present mode and drags do not
+      const press = (x: number) => {
+        queryRequired('#svg .node[data-id="n2"]').dispatchEvent(
+          createPointerEvent('pointerdown', { clientX: 100, clientY: 100 }),
+        );
+        window.dispatchEvent(createPointerEvent('pointermove', { clientX: x, clientY: 100 }));
+        window.dispatchEvent(createPointerEvent('pointerup', { clientX: x, clientY: 100 }));
+      };
+      tgSide.click();
+      press(100);
+      expect(document.documentElement.dataset.side).toBe('off');
+      queryRequired<HTMLButtonElement>('#m-edit').click();
+      press(200);
+      expect(document.documentElement.dataset.side).toBe('off');
+      press(100);
+      expect(document.documentElement.dataset.side).toBeUndefined();
+      expect(tgSide.getAttribute('aria-pressed')).toBe('true');
+      expect(preferences.loadPanelPrefs()).toEqual({ outline: true, side: true });
+      store.undo();
+      queryRequired<HTMLButtonElement>('#m-present').click();
+
       // Theme toggle
       const themeBtn = queryRequired<HTMLButtonElement>('#theme');
       expect(themeBtn.textContent).toContain('Dark');

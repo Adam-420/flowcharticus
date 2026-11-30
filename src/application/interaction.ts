@@ -41,6 +41,7 @@ export type InteractionEvent =
 /** Declarative side-effect actions emitted by FSM transitions for the UI/store adapter to run. */
 export type InteractionEffect =
   | { readonly type: 'select'; readonly selection: Selection }
+  | { readonly type: 'nodeClicked' }
   | { readonly type: 'beginUndoSnapshot' }
   | { readonly type: 'previewNodePosition'; readonly nodeId: string; readonly pos: Point }
   | {
@@ -309,6 +310,9 @@ function handlePointerUp(
           y: state.currentPos.y,
         });
         effects.push({ type: 'renderCanvas' });
+      } else {
+        // Reported on release, so the layout does not shift while a drag may be starting
+        effects.push({ type: 'nodeClicked' });
       }
       return { state: IDLE_INTERACTION, effects };
     }

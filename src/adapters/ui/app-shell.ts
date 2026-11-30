@@ -105,6 +105,7 @@ export class AppShell {
         onFollowLink: (nodeId) => this.store.followLink(nodeId),
         onViewApplied: () => this.tooltip.position(),
         onNodeCreated: () => this.focusLabelField(),
+        onNodeClicked: (nodeId) => this.revealDetails(nodeId),
       },
       this.registry,
     );
@@ -572,6 +573,39 @@ export class AppShell {
   }
 
   private togglePanel(which: 'outline' | 'side'): void {
+    this.flipPanel(which);
+    requestAnimationFrame(() => {
+      this.store.clearAllViews();
+      this.canvas.applyView();
+    });
+  }
+
+  /**
+   * Opens the details panel for a clicked node. The view is not refitted, so the node stays
+   * under the cursor and a double-click still enters its sub-flow.
+   */
+  private revealDetails(nodeId: string): void {
+    if (this.isPanelOn('side')) return;
+    this.flipPanel('side');
+    requestAnimationFrame(() => this.keepNodeInView(nodeId));
+  }
+
+  /** Pans left just far enough if the narrower canvas now cuts off the node. */
+  private keepNodeInView(nodeId: string): void {
+    const node = findNode(this.store.getCurrentLayer().layer, nodeId);
+    const rect = this.canvas.getViewportRect();
+    if (!node || rect.width <= 0) return;
+    const view = this.store.getOrFitView(rect);
+    const halfWidth = this.registry.get(node.type).size.width / 2;
+    const overflow = view.x + (node.x + halfWidth) * view.k + 16 - rect.width;
+    if (overflow > 0) {
+      this.store.setView({ ...view, x: view.x - overflow });
+    } else {
+      this.canvas.applyView();
+    }
+  }
+
+  private flipPanel(which: 'outline' | 'side'): void {
     const ds = this.doc.documentElement.dataset;
     if (ds[which] === 'off') {
       delete ds[which];
@@ -584,10 +618,6 @@ export class AppShell {
     });
     this.syncPanelButtons();
     this.store.hideTooltip();
-    requestAnimationFrame(() => {
-      this.store.clearAllViews();
-      this.canvas.applyView();
-    });
   }
 
   private effectiveTheme(): 'light' | 'dark' {

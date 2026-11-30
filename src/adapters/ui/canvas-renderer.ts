@@ -28,6 +28,8 @@ export interface CanvasCallbacks {
   readonly onFollowLink: (nodeId: string) => void;
   readonly onViewApplied: () => void;
   readonly onNodeCreated?: () => void;
+  /** A node was clicked, not dragged, in edit mode. */
+  readonly onNodeClicked?: (nodeId: string) => void;
 }
 
 export class CanvasRenderer {
@@ -399,6 +401,11 @@ export class CanvasRenderer {
           if (result.changed) {
             this.callbacks.onNodeCreated?.();
           }
+          break;
+        }
+        case 'nodeClicked': {
+          const { selection } = state;
+          if (selection?.kind === 'node') this.callbacks.onNodeClicked?.(selection.id);
           break;
         }
         case 'updatePan':
