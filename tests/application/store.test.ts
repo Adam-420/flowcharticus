@@ -516,7 +516,7 @@ describe('AppStore', () => {
 
     // Undo when currently inside a subflow that didn't exist in prior snapshot resets path to []
     store.dispatch({ type: 'ADD_NODE', path: [], nodeType: 'step', x: 300, y: 300 });
-    const addedId = store.getState().selection?.id!;
+    const addedId = store.getState().selection!.id;
     store.enterNode(addedId);
     expect(store.getState().path).toEqual([addedId]);
     // Undo ENSURE_SUBFLOW inside enterNode -> path [addedId] no longer exists -> resets to []

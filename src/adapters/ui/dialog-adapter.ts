@@ -13,7 +13,7 @@ import {
   serializeDocument,
 } from '../../domain/codec.js';
 import { collectLayers, findNode, getLayerNames, pathKey } from '../../domain/tree.js';
-import type { IdGenerator, LayerPath } from '../../domain/types.js';
+import type { FlowDocument, IdGenerator, LayerPath } from '../../domain/types.js';
 import { sanitizeJsonFilename } from '../browser/browser-ports.js';
 import { armConfirmButton, escapeHtml, requireElement } from './dom-utils.js';
 
@@ -228,7 +228,7 @@ export class SaveLoadDialogController {
     });
 
     requireElement(doc, 'dlg-load').addEventListener('click', () => {
-      let imported = null;
+      let imported: FlowDocument | null;
       try {
         imported = normalizeDocument(JSON.parse(this.textarea.value), ids);
       } catch {
