@@ -431,6 +431,34 @@ describe('UI adapters integration (jsdom)', () => {
     });
   });
 
+  describe('Panel mascot', () => {
+    it('sends a mushroom to slide panels, then cleans up, even when interrupted', async () => {
+      const { open, clock } = createHarness({ prefersReducedMotion: false });
+      await open();
+      const root = document.documentElement;
+      const toggle = queryRequired<HTMLButtonElement>('#tg-outline');
+
+      toggle.click();
+      expect(document.querySelector('.mascot.at-outline.closing svg')).not.toBeNull();
+      expect(root.hasAttribute('data-sliding-outline')).toBe(true);
+
+      clock.advanceBy(400);
+      queryRequired<HTMLButtonElement>('#tg-side').click();
+      expect(document.querySelectorAll('.mascot')).toHaveLength(1);
+      expect(document.querySelector('.mascot.at-side.closing')).not.toBeNull();
+
+      clock.advanceBy(800);
+      expect(document.querySelector('.mascot')).toBeNull();
+      expect(root.hasAttribute('data-sliding-outline')).toBe(false);
+      expect(root.hasAttribute('data-sliding-side')).toBe(false);
+
+      toggle.click();
+      expect(document.querySelector('.mascot.at-outline.opening')).not.toBeNull();
+      clock.advanceBy(800);
+      expect(root.dataset.outline).toBeUndefined();
+    });
+  });
+
   describe('5. Sub-flow creation, navigation, outline collapse/rename, and + Layer above', () => {
     it('opens sub-flows, navigates via crumbs and outline, collapses/renames layers, wraps in parent layer, and removes sub-flow', async () => {
       const { open, store } = createHarness();
@@ -742,7 +770,8 @@ describe('UI adapters integration (jsdom)', () => {
       store.undo();
       queryRequired<HTMLButtonElement>('#m-present').click();
 
-      // Theme toggle
+      // Theme toggle (no mushroom when reduced motion is preferred)
+      expect(document.querySelector('.mascot')).toBeNull();
       const themeBtn = queryRequired<HTMLButtonElement>('#theme');
       expect(themeBtn.textContent).toContain('Dark');
       themeBtn.click();

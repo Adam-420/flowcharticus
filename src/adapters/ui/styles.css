@@ -76,9 +76,85 @@ html[data-outline='off'] .app {
 html[data-side='off'] .app {
   --wr: 0px;
 }
-html[data-outline='off'] .outline,
-html[data-side='off'] .side {
+html[data-outline='off']:not([data-sliding-outline]) .outline,
+html[data-side='off']:not([data-sliding-side]) .side {
   display: none;
+}
+
+/* Panel slide: panels keep their width and move off screen instead of squashing */
+html[data-sliding-outline] .app,
+html[data-sliding-side] .app {
+  overflow: hidden;
+  transition: grid-template-columns 0.48s ease-in-out 0.13s;
+}
+html[data-sliding-outline] .outline {
+  width: 232px;
+  min-width: 0;
+  justify-self: end;
+}
+html[data-sliding-side] .side {
+  width: 300px;
+  min-width: 0;
+  justify-self: start;
+}
+
+.mascot {
+  position: absolute;
+  top: calc(50% + 30px);
+  z-index: 3;
+  width: 76px;
+  pointer-events: none;
+  transform-origin: 50% 100%;
+  animation: mushroom-shove 0.8s ease-in-out both;
+}
+.mascot svg {
+  display: block;
+  width: 100%;
+}
+.mascot.at-outline {
+  left: 0;
+}
+.mascot.at-side {
+  right: 0;
+}
+/* Lean into the push, or lean away while dragging the panel back out */
+.mascot.at-outline.closing,
+.mascot.at-side.opening {
+  --lean: -18deg;
+}
+.mascot.at-side.closing,
+.mascot.at-outline.opening {
+  --lean: 18deg;
+}
+@keyframes mushroom-shove {
+  0% {
+    scale: 0;
+    rotate: 0deg;
+  }
+  16% {
+    scale: 1.1;
+    rotate: var(--lean);
+    translate: 0 0;
+  }
+  32%,
+  64% {
+    scale: 1;
+    rotate: var(--lean);
+    translate: 0 -5px;
+  }
+  48% {
+    rotate: calc(var(--lean) * 0.6);
+    translate: 0 0;
+  }
+  80% {
+    scale: 1;
+    rotate: 0deg;
+    translate: 0 -18px;
+  }
+  100% {
+    scale: 0;
+    translate: 0 8px;
+  }
 }
 
 .tgl {

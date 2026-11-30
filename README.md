@@ -50,6 +50,7 @@ Flow~Charticus v5 follows a strict **Hexagonal Architecture (Ports & Adapters)**
 | The top bar, keyboard shortcuts, or splash screen                                 | `src/adapters/ui/app-shell.ts`                    |
 | The canvas drawing and dragging                                                   | `src/adapters/ui/canvas-renderer.ts`              |
 | Opening and saving chart files                                                    | `src/adapters/browser/file-system-chart-files.ts` |
+| The mushroom who moves the sidebars                                               | `src/adapters/ui/mascot.ts`                       |
 | The start screen                                                                  | `src/adapters/ui/start-screen.ts`                 |
 | Theme and panel preferences                                                       | `src/adapters/storage/local-preferences.ts`       |
 

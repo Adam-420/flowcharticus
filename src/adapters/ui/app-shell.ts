@@ -20,6 +20,7 @@ import {
   confirmDiscard,
 } from './dialog-adapter.js';
 import { escapeHtml, requireElement } from './dom-utils.js';
+import { MascotController, type PanelName } from './mascot.js';
 import { OutlineRenderer } from './outline-renderer.js';
 import { SideRenderer } from './side-renderer.js';
 import { StartScreenController } from './start-screen.js';
@@ -55,6 +56,7 @@ export class AppShell {
   private readonly saveLoadDialog: SaveLoadDialogController;
   private readonly layerPicker: LayerPickerController;
   private readonly startScreen: StartScreenController;
+  private readonly mascot: MascotController;
 
   private readonly titleInput: HTMLInputElement;
   private readonly undoBtn: HTMLButtonElement;
@@ -161,6 +163,8 @@ export class AppShell {
       this.store.setMode(created ? 'edit' : 'present');
       this.fitNextFrame();
     });
+
+    this.mascot = new MascotController(this.doc, stageEl.parentElement ?? stageEl, deps.clock);
 
     this.renderToolbarFromRegistry();
     this.bindControls();
@@ -573,8 +577,7 @@ export class AppShell {
   }
 
   private togglePanel(which: 'outline' | 'side'): void {
-    this.flipPanel(which);
-    requestAnimationFrame(() => {
+    this.slidePanel(which, () => {
       this.store.clearAllViews();
       this.canvas.applyView();
     });
@@ -586,8 +589,17 @@ export class AppShell {
    */
   private revealDetails(nodeId: string): void {
     if (this.isPanelOn('side')) return;
-    this.flipPanel('side');
-    requestAnimationFrame(() => this.keepNodeInView(nodeId));
+    this.slidePanel('side', () => this.keepNodeInView(nodeId));
+  }
+
+  /** Opens or closes a panel, then runs `afterwards` once the canvas has its new size. */
+  private slidePanel(which: PanelName, afterwards: () => void): void {
+    // Narrow windows stack the panels, so there is no sideways slide to act out
+    const narrow = window.matchMedia?.('(max-width: 900px)').matches ?? false;
+    const animate = !narrow && !this.motion.prefersReducedMotion();
+    if (animate) this.mascot.play(which, this.isPanelOn(which), afterwards);
+    this.flipPanel(which);
+    if (!animate) requestAnimationFrame(afterwards);
   }
 
   /** Pans left just far enough if the narrower canvas now cuts off the node. */
