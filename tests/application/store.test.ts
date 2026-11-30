@@ -580,4 +580,39 @@ describe('AppStore chart files', () => {
     await expect(store.openFile()).resolves.toEqual({ status: 'cancelled' });
     await expect(first).resolves.toEqual({ status: 'ok' });
   });
+
+  it('copies, cuts and pastes steps in edit mode, keeping the clipboard across charts', () => {
+    const store = new AppStore({
+      files: new InMemoryChartFiles(),
+      ids: createMockIds(100),
+      initialDoc: makeDoc([makeNode('n1', { x: 200, y: 200 })]),
+    });
+
+    expect(store.copySelection()).toBe(false);
+    expect(store.paste({ x: 200, y: 200 })).toBeNull();
+
+    store.select({ kind: 'node', id: 'n1' });
+    store.setMode('present');
+    expect(store.cutSelection()).toBe(false);
+    store.setMode('edit');
+
+    expect(store.cutSelection()).toBe(true);
+    expect(store.getCurrentLayer().layer.nodes).toEqual([]);
+    store.paste({ x: 200, y: 200 });
+    store.paste({ x: 200, y: 200 });
+    const [first, second] = store.getCurrentLayer().layer.nodes;
+    expect(first!.id).toBe('n1');
+    expect(second!.id).not.toBe('n1');
+    // The second one is placed clear of the first
+    expect(Math.abs(first!.x - second!.x) + Math.abs(first!.y - second!.y)).toBeGreaterThan(60);
+    expect(store.getState().selection).toEqual({ kind: 'node', id: second!.id });
+
+    store.undo();
+    expect(store.getCurrentLayer().layer.nodes).toHaveLength(1);
+
+    store.replaceWithoutFile(makeDoc());
+    expect(store.canPaste()).toBe(true);
+    store.paste({ x: 0, y: 0 });
+    expect(store.getCurrentLayer().layer.nodes.map((n) => n.label)).toEqual(['Node n1']);
+  });
 });

@@ -1,7 +1,7 @@
 import { createBlankDocument, normalizeDocument, serializeDocument } from '../domain/codec.js';
 import { executeCommand, type CommandResult, type DocumentCommand } from '../domain/commands.js';
 import { sanitizeFileName } from '../domain/file-name.js';
-import { fitViewport, snapToGrid } from '../domain/geometry.js';
+import { findClearSpot, fitViewport, snapToGrid } from '../domain/geometry.js';
 import {
   beginPendingEdit,
   commitPendingEdit,
@@ -24,6 +24,7 @@ import {
 import type {
   AppMode,
   FlowDocument,
+  FlowNode,
   IdGenerator,
   LayerContext,
   LayerPath,
@@ -55,9 +56,27 @@ export interface NoteCard {
   readonly offsetY: number | null;
 }
 
+/** A step, with everything under it, waiting to be pasted. */
+interface ClipboardEntry {
+  readonly node: FlowNode;
+  readonly sourcePath: LayerPath;
+  readonly cut: boolean;
+  /** The chart it was taken from. */
+  readonly generation: number;
+}
+
 /** Granular change topics emitted to store subscribers. */
 export type StoreChangeTopic =
-  'doc' | 'selection' | 'navigation' | 'view' | 'mode' | 'tooltip' | 'outline' | 'toast' | 'file';
+  | 'doc'
+  | 'selection'
+  | 'navigation'
+  | 'view'
+  | 'mode'
+  | 'tooltip'
+  | 'outline'
+  | 'toast'
+  | 'file'
+  | 'clipboard';
 
 /** Toast notification payload emitted by AppStore. */
 export interface ToastEvent {
@@ -141,6 +160,8 @@ export class AppStore {
   private collapsedLayers: Record<string, boolean> = {};
   private notes: readonly NoteCard[] = [];
   private preview: string | null = null;
+  /** Kept when another chart is opened, so steps can be carried between charts. */
+  private clipboard: ClipboardEntry | null = null;
   private history: HistoryState = createHistory();
 
   private file: ChartFile | null = null;
@@ -325,6 +346,67 @@ export class AppStore {
     this.notify(topics);
 
     return result;
+  }
+
+  /** Whether there is a copied or cut step to paste. */
+  canPaste(): boolean {
+    return this.clipboard !== null;
+  }
+
+  /** Copies the selected step and everything under it. Returns false if no step is selected. */
+  copySelection(): boolean {
+    const node = this.takeSelectedNode(false);
+    if (!node) return false;
+    this.emitToast(`Copied "${node.label || 'Untitled'}"`);
+    return true;
+  }
+
+  /** Copies the selected step, then removes it from the chart. */
+  cutSelection(): boolean {
+    const node = this.takeSelectedNode(true);
+    if (!node) return false;
+    this.dispatch({
+      type: 'DELETE_SELECTION',
+      path: this.path,
+      selection: { kind: 'node', id: node.id },
+    });
+    this.emitToast(`Cut "${node.label || 'Untitled'}"`);
+    return true;
+  }
+
+  /** Pastes onto the current layer, as near to centre as there is room. */
+  paste(centre: Point): CommandResult | null {
+    const entry = this.clipboard;
+    if (this.mode !== 'edit' || !entry) return null;
+
+    const { layer } = this.getCurrentLayer();
+    const spot = findClearSpot(layer, centre, entry.node.type, this.registry);
+    const sameChart = entry.generation === this.chartGeneration;
+    const result = this.dispatch({
+      type: 'PASTE_NODE',
+      path: this.path,
+      node: entry.node,
+      sourcePath: entry.sourcePath,
+      origin: !sameChart ? 'other-chart' : entry.cut ? 'cut' : 'copy',
+      x: spot.x,
+      y: spot.y,
+    });
+    const removed = result.removedLinkCount ?? 0;
+    if (removed > 0) {
+      this.emitToast(
+        `Pasted without ${removed} link${removed === 1 ? '' : 's'} that had nowhere to go`,
+      );
+    }
+    return result;
+  }
+
+  private takeSelectedNode(cut: boolean): FlowNode | undefined {
+    if (this.mode !== 'edit' || this.selection?.kind !== 'node') return undefined;
+    const node = findNode(this.getCurrentLayer().layer, this.selection.id);
+    if (!node) return undefined;
+    this.clipboard = { node, sourcePath: this.path, cut, generation: this.chartGeneration };
+    this.notify(['clipboard']);
+    return node;
   }
 
   /** Captures a pending undo snapshot before a continuous text-editing session. */
@@ -637,6 +719,7 @@ export class AppStore {
     switch (command.type) {
       case 'ADD_NODE':
       case 'ADD_CONNECTED_NODE':
+      case 'PASTE_NODE':
         if (result.createdNodeId) {
           this.selection = { kind: 'node', id: result.createdNodeId };
           topics.add('selection');

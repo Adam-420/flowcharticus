@@ -530,4 +530,75 @@ describe('commands', () => {
     expect(replaced.doc).toBe(replacement);
     expect(JSON.stringify(doc)).toBe(before);
   });
+
+  describe('PASTE_NODE', () => {
+    const paste = (
+      doc: FlowDocument,
+      origin: 'copy' | 'cut' | 'other-chart',
+      path: LayerPath,
+      node: FlowNode = doc.root.nodes[0]!,
+    ) =>
+      executeCommand(
+        doc,
+        { type: 'PASTE_NODE', path, node, sourcePath: [], origin, x: 40, y: 60 },
+        createTestIds(),
+      );
+
+    it('copies a step and its sub-flow under a new id, relinking within the copy', () => {
+      const doc = makeDoc();
+      const result = paste(doc, 'copy', []);
+      const id = result.createdNodeId!;
+
+      expect(id).not.toBe('n1');
+      const pasted = result.doc.root.nodes.find((n) => n.id === id)!;
+      expect(pasted).toMatchObject({ label: 'First', x: 40, y: 60 });
+      expect(pasted.child!.edges).toEqual(doc.root.nodes[0]!.child!.edges);
+      expect(pasted.child!.nodes[0]!.link).toEqual([id]);
+      // The original and links to it are untouched
+      expect(result.doc.root.nodes[0]).toEqual(doc.root.nodes[0]);
+      expect(result.doc.root.nodes[2]!.link).toEqual(['n1']);
+      expect(result.doc.root.edges).toEqual(doc.root.edges);
+    });
+
+    it('makes links follow a step that was cut and pasted elsewhere', () => {
+      const doc = makeDoc();
+      const cut = executeCommand(
+        doc,
+        { type: 'DELETE_SELECTION', path: [], selection: { kind: 'node', id: 'n1' } },
+        createTestIds(),
+      ).doc;
+      const host = executeCommand(
+        cut,
+        { type: 'ENSURE_SUBFLOW', path: [], nodeId: 'n2' },
+        createTestIds(50),
+      ).doc;
+      const result = paste(host, 'cut', ['n2'], doc.root.nodes[0]);
+
+      expect(result.createdNodeId).toBe('n1');
+      expect(getLayerAt(result.doc, ['n2', 'n1'])!.layer.nodes[0]!.link).toEqual(['n2', 'n1']);
+      expect(result.doc.root.nodes.find((n) => n.id === 'n3')!.link).toEqual(['n2', 'n1']);
+    });
+
+    it('leaves links alone if the cut was undone before pasting', () => {
+      const result = paste(makeDoc(), 'cut', []);
+      expect(result.createdNodeId).not.toBe('n1');
+      expect(result.doc.root.nodes[2]!.link).toEqual(['n1']);
+    });
+
+    it('drops outward links that cannot be kept', () => {
+      const doc = makeDoc();
+      const outward = makeNode('x', { link: ['n1'] });
+
+      expect(paste(doc, 'copy', [], outward).removedLinkCount).toBe(0);
+      expect(paste(doc, 'other-chart', [], outward).removedLinkCount).toBe(1);
+      // A step cannot link to the layer it is on
+      expect(paste(doc, 'copy', ['n1'], outward).removedLinkCount).toBe(1);
+      const missing = makeNode('x', { link: ['gone'] });
+      expect(paste(doc, 'copy', [], missing).removedLinkCount).toBe(1);
+    });
+
+    it('fails for a layer that does not exist', () => {
+      expect(paste(makeDoc(), 'copy', ['gone']).changed).toBe(false);
+    });
+  });
 });

@@ -5,8 +5,10 @@ import {
   findNode,
   getLayerAt,
   isSamePath,
+  mapNodesRecursive,
   prefixLinks,
   remapLinks,
+  startsWithPath,
   updateLayerAt,
 } from './tree.js';
 import type {
@@ -21,6 +23,12 @@ import type {
 } from './types.js';
 
 export type NodePatch = Partial<Pick<FlowNode, 'label' | 'type' | 'who' | 'note'>>;
+
+/**
+ * Where a pasted step came from: copied or cut from this chart, or taken from another chart,
+ * whose layer paths mean nothing here.
+ */
+export type PasteOrigin = 'copy' | 'cut' | 'other-chart';
 
 export type DocumentCommand =
   | { readonly type: 'SET_TITLE'; readonly title: string }
@@ -58,6 +66,16 @@ export type DocumentCommand =
       readonly path: LayerPath;
       readonly nodeId: string;
       readonly targetNodeId: string;
+    }
+  | {
+      readonly type: 'PASTE_NODE';
+      readonly path: LayerPath;
+      readonly node: FlowNode;
+      /** The layer the step was copied or cut from. */
+      readonly sourcePath: LayerPath;
+      readonly origin: PasteOrigin;
+      readonly x: number;
+      readonly y: number;
     }
   | {
       readonly type: 'ADD_EDGE';
@@ -98,6 +116,7 @@ export interface CommandResult {
   readonly createdEdgeId?: string;
   readonly removedEdgeCount?: number;
   readonly createdSubflow?: boolean;
+  readonly removedLinkCount?: number;
   readonly error?: string;
 }
 
@@ -361,6 +380,62 @@ function executeDropNodeInto(
     removedEdgeCount,
     createdSubflow,
   };
+}
+
+function executePasteNode(
+  doc: FlowDocument,
+  command: Extract<DocumentCommand, { type: 'PASTE_NODE' }>,
+  ids: IdGenerator,
+): CommandResult {
+  const { path, node, sourcePath, origin, x, y } = command;
+  const ctx = getLayerAt(doc, path);
+  if (!ctx) {
+    return fail(doc, 'Target layer not found');
+  }
+
+  const takenIds = existingNodeIdSet(ctx.layer);
+  // A cut step keeps its id where it can. A copy always gets its own.
+  const nodeId =
+    origin === 'cut' && !takenIds.has(node.id) ? node.id : generateUniqueId(takenIds, ids);
+  const oldPrefix: LayerPath = [...sourcePath, node.id];
+  const newPrefix: LayerPath = [...path, nodeId];
+  const placed: Layer = { nodes: [{ ...node, id: nodeId, x, y }], edges: [] };
+
+  const inserted = updateLayerAt(doc, path, (layer) => ({
+    ...layer,
+    nodes: [...layer.nodes, ...placed.nodes],
+  }));
+  if (!inserted) {
+    return fail(doc, 'Target layer not found');
+  }
+
+  // Links within the pasted steps follow the copy. Others stay if they still lead somewhere.
+  let removedLinkCount = 0;
+  const relinked = mapNodesRecursive(placed, (item) => {
+    if (item.link === null) return item;
+    if (startsWithPath(item.link, oldPrefix)) {
+      return { ...item, link: [...newPrefix, ...item.link.slice(oldPrefix.length)] };
+    }
+    const linksToOwnLayer = item.id === nodeId && isSamePath(item.link, path);
+    if (origin !== 'other-chart' && !linksToOwnLayer && getLayerAt(inserted, item.link)) {
+      return item;
+    }
+    removedLinkCount += 1;
+    return { ...item, link: null };
+  });
+  const pasted = relinked.nodes[0]!;
+
+  // Links that pointed into a step before it was cut follow it to its new place
+  const source = getLayerAt(doc, sourcePath);
+  const wasMoved = origin === 'cut' && !(source && findNode(source.layer, node.id));
+  const root = wasMoved ? remapLinks(inserted.root, oldPrefix, newPrefix) : inserted.root;
+  const nextDoc = updateLayerAt({ ...inserted, root }, path, (layer) =>
+    replaceNodeInLayer(layer, pasted),
+  );
+
+  return nextDoc
+    ? { doc: nextDoc, changed: true, createdNodeId: nodeId, removedLinkCount }
+    : fail(doc, 'Target layer not found');
 }
 
 function executeAddEdge(
@@ -714,6 +789,8 @@ export function executeCommand(
       return executeUpdateNode(doc, command.path, command.nodeId, command.patch, registry);
     case 'DROP_NODE_INTO':
       return executeDropNodeInto(doc, command.path, command.nodeId, command.targetNodeId, ids);
+    case 'PASTE_NODE':
+      return executePasteNode(doc, command, ids);
     case 'ADD_EDGE':
       return executeAddEdge(
         doc,

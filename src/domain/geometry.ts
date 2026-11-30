@@ -1,6 +1,9 @@
 import { defaultNodeRegistry, type NodeTypeRegistry } from './node-registry.js';
-import type { EdgeGeometry, FlowNode, Layer, Point, Rect, Viewport } from './types.js';
+import type { EdgeGeometry, FlowNode, Layer, NodeTypeId, Point, Rect, Viewport } from './types.js';
 
+const CLEAR_GAP_PX = 20;
+const CLEAR_STEP_PX = 40;
+const CLEAR_RINGS = 15;
 const PAIR_CURVE_OFFSET = 34;
 const FIT_MIN_SCALE = 0.3;
 const FIT_MAX_SCALE = 1.25;
@@ -126,6 +129,40 @@ export function findDropSpot(layer: Layer): Point {
     x: snapToGrid(minX),
     y: snapToGrid(maxY + 140),
   };
+}
+
+/** The grid point nearest to centre where a step of this type would not cover another step. */
+export function findClearSpot(
+  layer: Layer,
+  centre: Point,
+  nodeType: NodeTypeId,
+  registry: NodeTypeRegistry = defaultNodeRegistry,
+): Point {
+  const { size } = registry.get(nodeType);
+  const base = { x: snapToGrid(centre.x), y: snapToGrid(centre.y) };
+  const isClear = (point: Point): boolean =>
+    layer.nodes.every((node) => {
+      const other = registry.get(node.type).size;
+      return (
+        Math.abs(node.x - point.x) >= (size.width + other.width) / 2 + CLEAR_GAP_PX ||
+        Math.abs(node.y - point.y) >= (size.height + other.height) / 2 + CLEAR_GAP_PX
+      );
+    });
+
+  // Searches outwards in square rings. Beyond the last one, overlapping is accepted.
+  for (let ring = 0; ring <= CLEAR_RINGS; ring += 1) {
+    const candidates: Point[] = [];
+    for (let i = -ring; i <= ring; i += 1) {
+      for (let j = -ring; j <= ring; j += 1) {
+        if (Math.max(Math.abs(i), Math.abs(j)) !== ring) continue;
+        candidates.push({ x: base.x + i * CLEAR_STEP_PX, y: base.y + j * CLEAR_STEP_PX });
+      }
+    }
+    const distance = (point: Point): number => Math.hypot(point.x - base.x, point.y - base.y);
+    const spot = candidates.sort((a, b) => distance(a) - distance(b)).find(isClear);
+    if (spot) return spot;
+  }
+  return base;
 }
 
 /** Computes a centered viewport transform fitting all nodes in a layer within viewportRect. */

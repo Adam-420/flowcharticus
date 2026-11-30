@@ -11,7 +11,7 @@ import { canRedo, canUndo } from '../../domain/history.js';
 import { defaultNodeRegistry, type NodeTypeRegistry } from '../../domain/node-registry.js';
 import { nodeInDirection, startNode, type Direction } from '../../domain/spatial-navigation.js';
 import { findNode } from '../../domain/tree.js';
-import type { AppMode, IdGenerator, LayerPath, NodeTypeId } from '../../domain/types.js';
+import type { AppMode, IdGenerator, LayerPath, NodeTypeId, Point } from '../../domain/types.js';
 import { CanvasRenderer } from './canvas-renderer.js';
 import { CrumbsRenderer } from './crumbs-renderer.js';
 import {
@@ -153,6 +153,7 @@ export class AppShell {
         onEnterNode: (nodeId) => this.handleEnterNode(nodeId),
         onOpenLinkPicker: () => this.layerPicker.open(),
         onFollowLink: (nodeId) => this.store.followLink(nodeId),
+        onPaste: () => this.pasteAtCenter(),
       },
       this.registry,
     );
@@ -258,6 +259,8 @@ export class AppShell {
       }
       if (topics.has('selection')) {
         this.canvas.render();
+      }
+      if (topics.has('selection') || topics.has('clipboard')) {
         this.side.render();
       }
       if (topics.has('view')) {
@@ -341,17 +344,7 @@ export class AppShell {
 
   private addNodeAtCenter(nodeType: NodeTypeId): void {
     if (this.store.getState().mode !== 'edit') return;
-    const svg = requireElement<SVGSVGElement>(this.doc, 'svg');
-    const rect = svg.getBoundingClientRect();
-    const view = this.store.getOrFitView(this.canvas.getViewportRect());
-    const centerWorld = screenToWorld(
-      rect.left + rect.width / 2,
-      rect.top + (rect.height - 90) / 2,
-      rect.left,
-      rect.top,
-      view,
-    );
-    const spot = this.store.findNonOverlappingSpot(centerWorld);
+    const spot = this.store.findNonOverlappingSpot(this.viewCentre());
     const result = this.store.dispatch({
       type: 'ADD_NODE',
       path: this.store.getState().path,
@@ -362,6 +355,40 @@ export class AppShell {
     if (result.changed) {
       this.focusLabelField();
     }
+  }
+
+  /** The middle of the canvas, above the toolbar, in chart coordinates. */
+  private viewCentre(): Point {
+    const svg = requireElement<SVGSVGElement>(this.doc, 'svg');
+    const rect = svg.getBoundingClientRect();
+    const view = this.store.getOrFitView(this.canvas.getViewportRect());
+    return screenToWorld(
+      rect.left + rect.width / 2,
+      rect.top + (rect.height - 90) / 2,
+      rect.left,
+      rect.top,
+      view,
+    );
+  }
+
+  private pasteAtCenter(): void {
+    const result = this.store.paste(this.viewCentre());
+    // A crowded layer can push the step off screen
+    if (result?.createdNodeId) this.keepNodeInView(result.createdNodeId);
+  }
+
+  /** Ctrl+C, X and V for steps. Returns true if the key was used. */
+  private handleClipboardKey(event: KeyboardEvent): boolean {
+    if (this.store.getState().mode !== 'edit' || event.shiftKey || event.altKey) return false;
+    const key = event.key.toLowerCase();
+    // Text highlighted on the page is left to the browser to copy
+    const textSelected = Boolean(this.doc.getSelection()?.toString());
+    if (key === 'c') return !textSelected && this.store.copySelection();
+    if (key === 'x') return !textSelected && this.store.cutSelection();
+    if (key !== 'v' || !this.store.canPaste()) return false;
+    // Holding the keys down must not fill the layer with copies
+    if (!event.repeat) this.pasteAtCenter();
+    return true;
   }
 
   private bindControls(): void {
@@ -486,6 +513,8 @@ export class AppShell {
         } else if (key === 'y') {
           event.preventDefault();
           this.store.redo();
+        } else if (this.handleClipboardKey(event)) {
+          event.preventDefault();
         }
         return;
       }

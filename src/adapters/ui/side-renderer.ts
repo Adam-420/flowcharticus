@@ -8,6 +8,7 @@ export interface SideRendererCallbacks {
   readonly onEnterNode: (nodeId: string) => void;
   readonly onOpenLinkPicker: () => void;
   readonly onFollowLink: (nodeId: string) => void;
+  readonly onPaste: () => void;
 }
 
 export class SideRenderer {
@@ -62,6 +63,11 @@ export class SideRenderer {
           : `<p class="meta">Break this step into its own flowchart.</p><button type="button" class="btn primary" data-act="open">Add sub-flow</button>`) +
         `</div>` +
         this.renderLinkSection(node) +
+        `<div class="sec"><div class="kicker">Copy and move</div><div class="btnrow">` +
+        `<button type="button" class="btn" data-act="copy" title="Copy this step and its sub-flow (Ctrl+C)">Copy</button>` +
+        `<button type="button" class="btn" data-act="cut" title="Cut this step and its sub-flow (Ctrl+X)">Cut</button>` +
+        this.renderPasteButton() +
+        `</div></div>` +
         `<div class="sec"><button type="button" class="btn danger" data-act="del-node">Delete step</button></div>`;
     } else if (node) {
       const spec = this.registry.get(node.type);
@@ -100,6 +106,9 @@ export class SideRenderer {
         `<div><b>${deepCounts.layers - 1}</b><span>layers below</span></div></div></div>`;
 
       if (state.mode === 'edit') {
+        if (this.store.canPaste()) {
+          html += `<div class="sec">${this.renderPasteButton()}</div>`;
+        }
         html +=
           `<div class="sec"><div class="kicker">How to</div><ul class="guide">` +
           `<li><b>Add a step</b> with the buttons under the canvas, or double-click empty space.</li>` +
@@ -107,6 +116,7 @@ export class SideRenderer {
           `<li><b>Go a layer deeper</b> by double-clicking a step, or choose Add sub-flow. Steps with a sub-flow show a \u25b8 badge and a stacked outline.</li>` +
           `<li><b>Edit details</b> by selecting a step or a connection.</li>` +
           `<li><b>Nest a step</b> by dragging it onto another step and releasing. It moves into that step&rsquo;s sub-flow (connections to it are removed; Undo restores them).</li>` +
+          `<li><b>Copy or move a step</b>, with everything under it: select it, press Ctrl+C or Ctrl+X, go to any layer and press Ctrl+V.</li>` +
           `<li><b>Link a step</b> to any other layer from the sidebar. Its \u2197 badge then jumps there; Back (or Alt+\u2190) returns.</li>` +
           `<li><b>Notes:</b> steps with notes show an <b>i</b> badge. Hover it to preview, click to pin (then drag the card wherever you like), click again to close. Several can be open at once.</li>` +
           `<li><b>Keys:</b> Delete removes the selection, Esc goes up a layer, Ctrl+Z undoes, [ and ] hide or show the side panels.</li></ul></div>`;
@@ -118,6 +128,11 @@ export class SideRenderer {
     }
 
     this.sideEl.innerHTML = html;
+  }
+
+  private renderPasteButton(): string {
+    const disabled = this.store.canPaste() ? '' : ' disabled';
+    return `<button type="button" class="btn" data-act="paste" title="Paste onto this layer (Ctrl+V)"${disabled}>Paste</button>`;
   }
 
   private renderLinkSection(node: FlowNode): string {
@@ -239,6 +254,12 @@ export class SideRenderer {
           path: state.path,
           nodeId: state.selection.id,
         });
+      } else if (act === 'copy') {
+        this.store.copySelection();
+      } else if (act === 'cut') {
+        this.store.cutSelection();
+      } else if (act === 'paste') {
+        this.callbacks.onPaste();
       } else if (act === 'link-pick') {
         this.callbacks.onOpenLinkPicker();
       } else if (act === 'link-go' && state.selection?.kind === 'node') {

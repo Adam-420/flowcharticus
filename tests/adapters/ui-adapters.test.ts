@@ -494,6 +494,40 @@ describe('UI adapters integration (jsdom)', () => {
     });
   });
 
+  describe('Copy and paste', () => {
+    const press = (key: string): void => {
+      const init = { key, ctrlKey: true, bubbles: true, cancelable: true };
+      document.body.dispatchEvent(new KeyboardEvent('keydown', init));
+    };
+
+    it('works from the keyboard and from the details panel', async () => {
+      const harness = createHarness();
+      await harness.open();
+      const { store } = harness;
+      store.setMode('edit');
+      const count = (): number => store.getCurrentLayer().layer.nodes.length;
+      const before = count();
+      const button = (act: string): HTMLButtonElement =>
+        document.querySelector<HTMLButtonElement>(`#side [data-act="${act}"]`)!;
+
+      store.select({ kind: 'node', id: store.getCurrentLayer().layer.nodes[0]!.id });
+      expect(button('paste').disabled).toBe(true);
+      press('c');
+      expect(button('paste').disabled).toBe(false);
+      press('v');
+      expect(count()).toBe(before + 1);
+
+      button('cut').click();
+      expect(count()).toBe(before);
+      button('paste').click();
+      expect(count()).toBe(before + 1);
+
+      store.setMode('present');
+      press('v');
+      expect(count()).toBe(before + 1);
+    });
+  });
+
   describe('Several note cards', () => {
     it('stay open across steps and layers until they are closed', async () => {
       const { open, store } = createHarness();
