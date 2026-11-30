@@ -2,8 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   createBlankDocument,
   createSeedDocument,
-  importDocument,
-  migrateV3Workspace,
   normalizeDocument,
   normalizeLayer,
   serializeDocument,
@@ -208,153 +206,6 @@ describe('codec', () => {
     });
   });
 
-  describe('migrateV3Workspace', () => {
-    it('returns null for non-v3 payloads or invalid workstream charts', () => {
-      const ids = createTestIds();
-      expect(migrateV3Workspace(null, ids)).toBeNull();
-      expect(migrateV3Workspace({ version: 2, businessFunctions: [] }, ids)).toBeNull();
-      expect(migrateV3Workspace({ version: 3 }, ids)).toBeNull();
-      expect(
-        migrateV3Workspace(
-          {
-            version: 3,
-            businessFunctions: [
-              {
-                id: 'f1',
-                name: 'Lab',
-                areas: [
-                  {
-                    id: 'a1',
-                    name: 'Prep',
-                    workstreams: [{ id: 'w1', name: 'Broken', chart: { bad: true } }],
-                  },
-                ],
-              },
-            ],
-          },
-          ids,
-        ),
-      ).toBeNull();
-    });
-
-    it('migrates v3 hierarchy, orgNodes, orgEdges, grid fallbacks, and deduplicates IDs', () => {
-      const ids = createTestIds();
-      const v3 = {
-        version: 3,
-        orgNodes: [{ id: 'dup', type: 'data', label: 'Shared LIMS', x: 50, y: 75, who: 'IT', note: 'Hub' }],
-        orgEdges: [
-          { from: 'fn1', to: 'dup', label: 'logs to' },
-          { from: 'dup', to: 'dup', label: 'self-loop ignored' },
-          { from: 'fn1', to: 'nonexistent', label: 'dangling ignored' },
-        ],
-        businessFunctions: [
-          {
-            id: 'fn1',
-            name: 'Operations',
-            owner: 'Director',
-            description: 'Main operations',
-            areas: [
-              {
-                id: 'dup',
-                name: 'Intake',
-                x: 200,
-                y: 300,
-                orgNodes: [{ id: 'note1', type: 'unknown', label: 'Policy', x: 'bad', y: 40 }],
-                orgEdges: [{ from: 'ws1', to: 'note1', label: 'ref' }],
-                workstreams: [
-                  {
-                    id: 'ws1',
-                    name: 'Receiving',
-                    chart: {
-                      title: 'Receiving chart',
-                      root: {
-                        nodes: [{ id: 's1', type: 'term', label: 'Start', x: 100, y: 100 }],
-                        edges: [],
-                      },
-                    },
-                  },
-                ],
-              },
-            ],
-          },
-          { id: 'fn2', areas: [] },
-          { id: 'fn3', areas: [] },
-          { id: 'fn4', areas: [] },
-          { id: 'fn5', areas: [] },
-        ],
-      };
-
-      const doc = migrateV3Workspace(v3, ids);
-      expect(doc).not.toBeNull();
-      expect(doc?.title).toBe('Flow~Charticus');
-
-      // Root has 5 business functions + 1 orgNode; fn5 gets second row grid fallback
-      expect(doc?.root.nodes).toHaveLength(6);
-      const fn1 = doc?.root.nodes[0];
-      expect(fn1).toMatchObject({
-        id: 'fn1',
-        type: 'step',
-        label: 'Operations',
-        x: 160,
-        y: 180,
-        who: 'Director',
-        note: 'Main operations',
-        link: null,
-      });
-      const fn5 = doc?.root.nodes[4];
-      expect(fn5).toMatchObject({
-        id: 'fn5',
-        label: 'Untitled',
-        x: 160,
-        y: 360,
-      });
-
-      // Root orgNode had 'dup' which collided with area 'dup' (migrated earlier in depth-first map)
-      const rootOrgNode = doc?.root.nodes[5];
-      expect(rootOrgNode?.id).not.toBe('dup');
-      expect(rootOrgNode).toMatchObject({
-        type: 'data',
-        label: 'Shared LIMS',
-        x: 50,
-        y: 75,
-        who: 'IT',
-        note: 'Hub',
-        child: null,
-        link: null,
-      });
-
-      // Root orgEdge from fn1 -> dup remaps to rootOrgNode's deduplicated ID
-      expect(doc?.root.edges).toEqual([
-        { id: expect.stringMatching(/^e/), from: 'fn1', to: rootOrgNode!.id, label: 'logs to' },
-      ]);
-
-      // Area node kept explicit x/y and nested workstream chart
-      const area = fn1?.child?.nodes[0];
-      expect(area).toMatchObject({ id: 'dup', label: 'Intake', x: 200, y: 300, link: null });
-      const areaOrgNode = area?.child?.nodes[1];
-      expect(areaOrgNode).toMatchObject({ id: 'note1', type: 'step', label: 'Policy', x: 0, y: 40 });
-      expect(area?.child?.edges).toEqual([
-        { id: expect.stringMatching(/^e/), from: 'ws1', to: 'note1', label: 'ref' },
-      ]);
-
-      const wsLayer = getLayerAt(doc!, ['fn1', 'dup', 'ws1'])?.layer;
-      expect(wsLayer?.nodes[0]).toMatchObject({ id: 's1', type: 'term', label: 'Start' });
-    });
-  });
-
-  describe('importDocument', () => {
-    it('imports both v4 documents and v3 workspaces, returning null otherwise', () => {
-      const ids = createTestIds();
-      const v4 = importDocument({ title: 'V4', root: { nodes: [{ id: 'n1' }], edges: [] } }, ids);
-      expect(v4?.title).toBe('V4');
-
-      const v3 = importDocument({ version: 3, businessFunctions: [] }, ids);
-      expect(v3?.title).toBe('Flow~Charticus');
-
-      expect(importDocument({ version: 99 }, ids)).toBeNull();
-    });
-  });
-
   describe('seed, blank, and serialization', () => {
     it('creates the exact lab sample lifecycle seed document', () => {
       const ids = createTestIds();
@@ -429,7 +280,7 @@ describe('codec', () => {
       });
     });
 
-    it('serializes compact and indented JSON that round-trips via importDocument', () => {
+    it('serializes compact and indented JSON that round-trips via normalizeDocument', () => {
       const ids = createTestIds();
       const seed = createSeedDocument(ids);
 
@@ -439,7 +290,7 @@ describe('codec', () => {
       const pretty = serializeDocument(seed, 2);
       expect(pretty).toContain('\n  ');
 
-      const parsed = importDocument(JSON.parse(pretty), createTestIds());
+      const parsed = normalizeDocument(JSON.parse(pretty), createTestIds());
       expect(parsed).toEqual(seed);
     });
   });

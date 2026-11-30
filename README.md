@@ -10,7 +10,7 @@ A recursive, multi-layer flowchart editor and presenter that builds to a single 
 ```bash
 npm install            # Install dev/build/test tools
 npm run dev            # Live dev server
-npm test               # Run all 135 unit & UI integration tests
+npm test               # Run all 129 unit & UI integration tests
 npm run test:coverage  # Run tests with v8 coverage report
 npm run build          # Typecheck + build standalone dist/FlowCharticus.html
 ```
@@ -19,7 +19,7 @@ npm run build          # Typecheck + build standalone dist/FlowCharticus.html
 
 Flow~Charticus v5 follows a strict **Hexagonal Architecture (Ports & Adapters)** with zero runtime framework dependencies:
 
-- `src/domain/` — Pure TypeScript domain core (node type registry, geometry, recursive tree transforms, v2/v3/v4 codec, immutable commands, undo/redo history). Zero browser or DOM imports.
+- `src/domain/` — Pure TypeScript domain core (node type registry, geometry, recursive tree transforms, document codec, immutable commands, undo/redo history). Zero browser or DOM imports.
 - `src/application/` — Ports (interfaces), reactive `AppStore`, and pure pointer interaction finite-state machine (`InteractionFSM`).
 - `src/adapters/` — Concrete browser adapters (`LocalStorageAdapter`, `InMemoryStorageAdapter`, SVG canvas with incremental drag updates, outline, breadcrumbs, inspector, accessible in-app modals).
 - `src/main.ts` — Thin composition root wiring adapters into `AppStore`.

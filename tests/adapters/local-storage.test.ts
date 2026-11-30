@@ -89,44 +89,9 @@ function makeV4Doc(title = 'Unified Chart'): FlowDocument {
   };
 }
 
-function makeV3Workspace() {
-  return {
-    version: 3,
-    businessFunctions: [
-      {
-        id: 'fn1',
-        name: 'Lab Operations',
-        owner: 'Lab Lead',
-        description: 'Core function',
-        areas: [
-          {
-            id: 'ar1',
-            name: 'Intake',
-            workstreams: [
-              {
-                id: 'ws1',
-                name: 'Sample Logging',
-                chart: {
-                  title: 'Sample Logging',
-                  root: {
-                    nodes: [{ id: 's1', type: 'term', label: 'Receive', x: 100, y: 100 }],
-                    edges: [],
-                  },
-                },
-              },
-            ],
-          },
-        ],
-      },
-    ],
-  };
-}
-
 describe('LocalStorageAdapter', () => {
-  it('defines exact v4.11 storage keys', () => {
+  it('defines exact storage keys', () => {
     expect(STORAGE_KEYS.KEY).toBe('flowcharticus-unified-v4');
-    expect(STORAGE_KEYS.WORKSPACE_KEY).toBe('flowcharticus-workspace-v3');
-    expect(STORAGE_KEYS.LEGACY_KEY).toBe('layered-flowchart-v2');
     expect(STORAGE_KEYS.BACKUP_KEY).toBe('flowcharticus-unified-v4-unreadable-backup');
     expect(STORAGE_KEYS.PANEL_KEY).toBe('flowcharticus-panels');
     expect(STORAGE_KEYS.THEME_KEY).toBe('flowcharticus-theme');
@@ -196,48 +161,6 @@ describe('LocalStorageAdapter', () => {
     expect(result.warning).toBe(
       'Your saved chart could not be read and could not be backed up. Do not edit; ask for help recovering it.',
     );
-  });
-
-  it('falls back to v3 workspace migration when v4 key is absent', () => {
-    const store = new FakeKeyValueStore({
-      [STORAGE_KEYS.WORKSPACE_KEY]: JSON.stringify(makeV3Workspace()),
-    });
-    const adapter = new LocalStorageAdapter(store);
-
-    const result = adapter.load(createSequenceIds());
-    expect(result.warning).toBeUndefined();
-    expect(result.document?.title).toBe('Flow~Charticus');
-    expect(result.document?.root.nodes[0]?.label).toBe('Lab Operations');
-    expect(result.document?.root.nodes[0]?.child?.nodes[0]?.label).toBe('Intake');
-  });
-
-  it('preserves corrupted v4 backup warning even when falling back to v3 workspace', () => {
-    const corrupted = '{"broken": true}';
-    const store = new FakeKeyValueStore({
-      [STORAGE_KEYS.KEY]: corrupted,
-      [STORAGE_KEYS.WORKSPACE_KEY]: JSON.stringify(makeV3Workspace()),
-    });
-    const adapter = new LocalStorageAdapter(store);
-
-    const result = adapter.load(createSequenceIds());
-    expect(result.document?.title).toBe('Flow~Charticus');
-    expect(result.warning).toBe(
-      'Your saved chart could not be read. The raw data was kept in this browser as "flowcharticus-unified-v4-unreadable-backup".',
-    );
-    expect(store.rawGet(STORAGE_KEYS.BACKUP_KEY)).toBe(corrupted);
-  });
-
-  it('falls back to v2 legacy document when v4 and v3 are absent', () => {
-    const legacyDoc = makeV4Doc('Legacy v2 Chart');
-    const store = new FakeKeyValueStore({
-      [STORAGE_KEYS.LEGACY_KEY]: JSON.stringify(legacyDoc),
-    });
-    const adapter = new LocalStorageAdapter(store);
-
-    const result = adapter.load(createSequenceIds());
-    expect(result.warning).toBeUndefined();
-    expect(result.document?.title).toBe('Legacy v2 Chart');
-    expect(result.document?.root.nodes).toHaveLength(2);
   });
 
   it('saves serialized v4 document and returns ok: true', () => {

@@ -4,17 +4,14 @@ import type {
   StorageSaveResult,
 } from '../../application/ports.js';
 import {
-  migrateV3Workspace,
   normalizeDocument,
   serializeDocument,
 } from '../../domain/codec.js';
 import type { FlowDocument, IdGenerator } from '../../domain/types.js';
 
-/** Exact v4.11 localStorage keys for document, migrations, backup, panels, and theme. */
+/** localStorage keys for document, backup, panels, and theme. */
 export const STORAGE_KEYS = {
   KEY: 'flowcharticus-unified-v4',
-  WORKSPACE_KEY: 'flowcharticus-workspace-v3',
-  LEGACY_KEY: 'layered-flowchart-v2',
   BACKUP_KEY: 'flowcharticus-unified-v4-unreadable-backup',
   PANEL_KEY: 'flowcharticus-panels',
   THEME_KEY: 'flowcharticus-theme',
@@ -61,19 +58,6 @@ function parseDocument(
   }
 }
 
-function loadAndParse(
-  store: KeyValueStore,
-  key: string,
-  ids: IdGenerator,
-  parser: (raw: unknown, ids: IdGenerator) => FlowDocument | null,
-): FlowDocument | null {
-  const raw = safeGetItem(store, key);
-  if (raw === null || raw.length === 0) {
-    return null;
-  }
-  return parseDocument(raw, ids, parser);
-}
-
 function preserveUnreadableV4(store: KeyValueStore, rawV4: string): string {
   try {
     store.setItem(STORAGE_KEYS.BACKUP_KEY, rawV4);
@@ -87,7 +71,7 @@ function buildLoadResult(document: FlowDocument | null, warning: string | undefi
   return warning !== undefined ? { document, warning } : { document };
 }
 
-/** Browser localStorage adapter preserving v4.11 fallback, backup, panel, and theme behavior. */
+/** Browser localStorage adapter handling backup, panel, and theme behavior. */
 export class LocalStorageAdapter implements StoragePort {
   private readonly store: KeyValueStore | null;
 
@@ -95,7 +79,7 @@ export class LocalStorageAdapter implements StoragePort {
     this.store = store !== undefined ? store : resolveBrowserLocalStorage();
   }
 
-  /** Loads the v4 document, preserving corrupted data in BACKUP_KEY and falling back to v3/v2. */
+  /** Loads the v4 document, preserving corrupted data in BACKUP_KEY. */
   load(ids: IdGenerator): StorageLoadResult {
     if (!this.store) {
       return { document: null };
@@ -109,26 +93,6 @@ export class LocalStorageAdapter implements StoragePort {
         return { document: validV4 };
       }
       warning = preserveUnreadableV4(this.store, rawV4);
-    }
-
-    const migratedV3 = loadAndParse(
-      this.store,
-      STORAGE_KEYS.WORKSPACE_KEY,
-      ids,
-      migrateV3Workspace,
-    );
-    if (migratedV3) {
-      return buildLoadResult(migratedV3, warning);
-    }
-
-    const legacyV2 = loadAndParse(
-      this.store,
-      STORAGE_KEYS.LEGACY_KEY,
-      ids,
-      normalizeDocument,
-    );
-    if (legacyV2) {
-      return buildLoadResult(legacyV2, warning);
     }
 
     return buildLoadResult(null, warning);

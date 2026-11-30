@@ -10,7 +10,7 @@ import type { AppStore } from '../../application/store.js';
 import {
   createBlankDocument,
   createSeedDocument,
-  importDocument,
+  normalizeDocument,
   serializeDocument,
 } from '../../domain/codec.js';
 import { collectLayers, findNode, getLayerNames, pathKey } from '../../domain/tree.js';
@@ -263,12 +263,12 @@ export class SaveLoadDialogController {
     requireElement(doc, 'dlg-load').addEventListener('click', () => {
       let imported = null;
       try {
-        imported = importDocument(JSON.parse(this.textarea.value), ids);
+        imported = normalizeDocument(JSON.parse(this.textarea.value), ids);
       } catch {
         imported = null;
       }
       if (!imported) {
-        this.errEl.textContent = 'Invalid file. Load a flowchart document or a v3 workspace backup.';
+        this.errEl.textContent = 'Invalid file. Load a flowchart document.';
         return;
       }
       store.dispatch({ type: 'REPLACE_DOCUMENT', doc: imported });
@@ -284,9 +284,9 @@ export class SaveLoadDialogController {
       }
       try {
         const raw: unknown = JSON.parse(await file.text());
-        const imported = importDocument(raw, ids);
+        const imported = normalizeDocument(raw, ids);
         if (!imported) {
-          throw new Error('Unsupported chart or workspace format');
+          throw new Error('Unsupported chart format');
         }
         const confirmed = await dialog.confirm({
           title: 'Replace current chart?',

@@ -1,6 +1,6 @@
 # Welcome to Flow~Charticus v5 — A Plain-English Guide for Adam
 
-First, credit where it is due: **Flow~Charticus v4.11 was already a remarkably thoughtful tool.** Everything you built — the recursive layers, the lab sample lifecycle example, drag-to-nest, cross-layer links with Back navigation, pinnable notes cards, dark/light mode, v2/v3 migration, and even the safety net that backs up unreadable browser data — is still here, working the way you designed it.
+First, credit where it is due: **Flow~Charticus v4.11 was already a remarkably thoughtful tool.** Everything you built — the recursive layers, the lab sample lifecycle example, drag-to-nest, cross-layer links with Back navigation, pinnable notes cards, dark/light mode, and even the safety net that backs up unreadable browser data — is still here, working the way you designed it. (The one exception: importing old v2/v3 data has since been retired.)
 
 What changed is **how the workshop is organised behind the scenes**, so you can keep growing Flow~Charticus without it getting harder to change or easier to accidentally break.
 
@@ -24,7 +24,7 @@ Think of `src/` as the **kitchen** and `dist/FlowCharticus.html` as the **plated
 ### Organised into Three Clear Rooms
 Instead of everything living in one long script, the app is split into three separate layers:
 
-- **The Rules (`src/domain/`):** Pure flowchart logic — what a step is, how arrows meet the edges of diamonds vs. boxes, how text wraps, how undo/redo works, and how old v2/v3 files convert to v4/v5. It knows *nothing* about web browsers or buttons.
+- **The Rules (`src/domain/`):** Pure flowchart logic — what a step is, how arrows meet the edges of diamonds vs. boxes, how text wraps, how undo/redo works, and how chart files are checked when loaded. It knows *nothing* about web browsers or buttons.
 - **The Coordinator (`src/application/`):** Keeps track of what you are looking at (which layer you are in, what is selected, whether you are dragging a box or drawing an arrow) and makes sure every edit automatically records an Undo step and saves your work.
 - **The Face & Storage (`src/adapters/`):** Everything that touches the browser — drawing the SVG diagram, the sidebar, the layer tree, keyboard shortcuts, and saving to browser storage.
 
@@ -40,10 +40,10 @@ In v5, all shapes live in one catalogue: [`src/domain/node-registry.ts`](../src/
 - **Cleaner pop-ups:** Browser `prompt()` / `alert()` / `confirm()` boxes (which freeze the tab and look different on every computer) have been replaced with matching in-app dialogs that support Escape, Enter, and dark mode.
 - **Consistent colours:** Light and dark themes are now defined once instead of maintained in two duplicate blocks, so tweaking a colour updates cleanly everywhere.
 
-### An Automated Quality-Control Checklist (135 Tests)
-In v4.11, the only way to know if an edit broke something — like v3 import, undo after nesting a step, or arrow reversal — was to open the browser and click around by hand.
+### An Automated Quality-Control Checklist (129 Tests)
+In v4.11, the only way to know if an edit broke something — like file import, undo after nesting a step, or arrow reversal — was to open the browser and click around by hand.
 
-v5 comes with **135 automated checks** (`tests/`) that test the math, undo/redo, file imports, dragging, and buttons in about two seconds. If a future change accidentally breaks something, the checklist tells you immediately *which* behaviour broke and *where*.
+v5 comes with **129 automated checks** (`tests/`) that test the math, undo/redo, file imports, dragging, and buttons in about two seconds. If a future change accidentally breaks something, the checklist tells you immediately *which* behaviour broke and *where*.
 
 ---
 
@@ -86,7 +86,7 @@ This opens a local preview link (usually `http://localhost:5173`). Whenever you 
 ```bash
 npm test
 ```
-Runs all 135 automated checks. Green across the board means nothing was accidentally broken. (You can also run `npm run test:coverage` to see how much of the app is covered by tests.)
+Runs all 129 automated checks. Green across the board means nothing was accidentally broken. (You can also run `npm run test:coverage` to see how much of the app is covered by tests.)
 
 ### 4. Build the standalone `.html` file to share
 ```bash
