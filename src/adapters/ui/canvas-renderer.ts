@@ -160,9 +160,8 @@ export class CanvasRenderer {
    * the cursor makes the browser fire pointerover again, which loops and swallows clicks.
    */
   syncPinnedBadge(): void {
-    const tip = this.store.getState().tooltip;
     for (const nodeEl of Array.from(this.svgEl.querySelectorAll<SVGElement>('.node'))) {
-      const pinned = Boolean(tip?.locked && tip.nodeId === nodeEl.dataset.id);
+      const pinned = this.store.isNotePinned(nodeEl.dataset.id ?? '');
       nodeEl.querySelector('.info')?.classList.toggle('on', pinned);
     }
   }
@@ -286,7 +285,7 @@ export class CanvasRenderer {
 
     if (node.note.trim().length > 0) {
       const infoPos = spec.infoBadgePos(spec.size);
-      const lockedHere = state.tooltip?.locked && state.tooltip.nodeId === node.id;
+      const lockedHere = this.store.isNotePinned(node.id);
       out += `<g class="info${lockedHere ? ' on' : ''}" transform="translate(${infoPos.x} ${infoPos.y})"><circle r="10"/><text text-anchor="middle" y="1">i</text></g>`;
     }
 
@@ -485,19 +484,11 @@ export class CanvasRenderer {
         return;
       }
       if (nodeEl?.dataset.id && target.closest('.info')) {
-        const tip = this.store.getState().tooltip;
-        if (tip?.locked && tip.nodeId === nodeEl.dataset.id) {
-          this.store.hideTooltip();
-        } else {
-          this.store.showTooltip(nodeEl.dataset.id, true);
-        }
+        this.store.toggleNote(nodeEl.dataset.id);
         return;
       }
 
-      const tip = this.store.getState().tooltip;
-      if (tip && !tip.locked) {
-        this.store.hideTooltip();
-      }
+      this.store.previewNote(null);
 
       const client: Point = { x: event.clientX, y: event.clientY };
 
@@ -534,10 +525,6 @@ export class CanvasRenderer {
         return;
       }
 
-      if (tip?.locked) {
-        this.store.hideTooltip();
-      }
-
       const next = transitionInteraction(
         IDLE_INTERACTION,
         { type: 'canvas-down', client },
@@ -549,19 +536,17 @@ export class CanvasRenderer {
     });
 
     this.svgEl.addEventListener('pointerover', (event) => {
-      const tip = this.store.getState().tooltip;
-      if (event.pointerType === 'touch' || tip?.locked) return;
+      if (event.pointerType === 'touch') return;
       const infoEl = (event.target as Element | null)?.closest('.info');
       const nodeEl = infoEl?.closest<HTMLElement>('.node');
-      if (nodeEl?.dataset.id) {
-        this.store.showTooltip(nodeEl.dataset.id, false);
+      if (nodeEl?.dataset.id && !this.store.isNotePinned(nodeEl.dataset.id)) {
+        this.store.previewNote(nodeEl.dataset.id);
       }
     });
 
     this.svgEl.addEventListener('pointerout', (event) => {
-      const tip = this.store.getState().tooltip;
-      if (tip && !tip.locked && (event.target as Element | null)?.closest('.info')) {
-        this.store.hideTooltip();
+      if ((event.target as Element | null)?.closest('.info')) {
+        this.store.previewNote(null);
       }
     });
 

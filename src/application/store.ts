@@ -47,14 +47,13 @@ const SPIRAL_DIRS: readonly (readonly [number, number])[] = [
   [0, -1],
 ];
 
-/** Active node tooltip state tracked by AppStore. */
-export type TooltipState = {
+/** A note card the user has pinned open. Offsets are set once it has been dragged. */
+export interface NoteCard {
+  readonly path: LayerPath;
   readonly nodeId: string;
-  readonly layerKey: string;
-  readonly locked: boolean;
   readonly offsetX: number | null;
   readonly offsetY: number | null;
-} | null;
+}
 
 /** Granular change topics emitted to store subscribers. */
 export type StoreChangeTopic =
@@ -75,7 +74,10 @@ export interface AppState {
   readonly views: Readonly<Record<string, Viewport>>;
   readonly navBack: readonly LayerPath[];
   readonly collapsedLayers: Readonly<Record<string, boolean>>;
-  readonly tooltip: TooltipState;
+  /** Pinned note cards on every layer, in the order they were opened. */
+  readonly notes: readonly NoteCard[];
+  /** The step on the current layer whose note is being previewed on hover. */
+  readonly preview: string | null;
   readonly history: HistoryState;
 }
 
@@ -137,7 +139,8 @@ export class AppStore {
   private views: Record<string, Viewport> = {};
   private navBack: LayerPath[] = [];
   private collapsedLayers: Record<string, boolean> = {};
-  private tooltip: TooltipState = null;
+  private notes: readonly NoteCard[] = [];
+  private preview: string | null = null;
   private history: HistoryState = createHistory();
 
   private file: ChartFile | null = null;
@@ -251,7 +254,8 @@ export class AppStore {
       views: this.views,
       navBack: this.navBack,
       collapsedLayers: this.collapsedLayers,
-      tooltip: this.tooltip,
+      notes: this.notes,
+      preview: this.preview,
       history: this.history,
     };
   }
@@ -373,7 +377,7 @@ export class AppStore {
     this.notify(['selection']);
   }
 
-  /** Navigates to the given LayerPath, clearing selection, target cached view, and active tooltip. */
+  /** Navigates to the given LayerPath, clearing selection, target cached view, and hover preview. */
   navigateTo(path: LayerPath): {
     readonly moved: boolean;
     readonly direction: 'in' | 'out' | 'same';
@@ -399,10 +403,9 @@ export class AppStore {
       topics.add('view');
     }
 
-    if (this.tooltip !== null) {
-      this.tooltip = null;
-      topics.add('tooltip');
-    }
+    // Pinned notes stay open and reappear when their layer is shown again
+    this.preview = null;
+    topics.add('tooltip');
 
     this.notify(topics);
     return { moved: true, direction };
@@ -499,38 +502,60 @@ export class AppStore {
     this.notify(['outline']);
   }
 
-  /** Shows or locks the info tooltip for a node in the current layer. */
-  showTooltip(nodeId: string, locked: boolean): void {
-    this.tooltip = {
-      nodeId,
-      layerKey: pathKey(this.path),
-      locked,
-      offsetX: null,
-      offsetY: null,
-    };
+  /** Whether a step on the current layer has its note pinned open. */
+  isNotePinned(nodeId: string): boolean {
+    return this.notes.some((note) => this.isNoteFor(note, nodeId));
+  }
+
+  /** Pins a step's note open, or closes it. Other open notes are left alone. */
+  toggleNote(nodeId: string): void {
+    if (this.isNotePinned(nodeId)) {
+      this.closeNote(nodeId);
+      return;
+    }
+    const note = { path: this.path.slice(), nodeId, offsetX: null, offsetY: null };
+    this.notes = [...this.notes, note];
+    this.preview = null;
     this.notify(['tooltip']);
   }
 
-  /** Hides the active tooltip if visible. */
-  hideTooltip(): void {
-    if (this.tooltip === null) {
-      return;
-    }
-    this.tooltip = null;
+  /** Closes one pinned note on the current layer. */
+  closeNote(nodeId: string): void {
+    const remaining = this.notes.filter((note) => !this.isNoteFor(note, nodeId));
+    if (remaining.length === this.notes.length) return;
+    this.notes = remaining;
+    this.preview = null;
     this.notify(['tooltip']);
   }
 
-  /** Updates the dragged offset of the active tooltip. */
-  setTooltipOffset(dx: number, dy: number): void {
-    if (this.tooltip === null) {
-      return;
-    }
-    this.tooltip = {
-      ...this.tooltip,
-      offsetX: dx,
-      offsetY: dy,
-    };
+  /** Shows or, with null, ends the hover preview. */
+  previewNote(nodeId: string | null): void {
+    if (this.preview === nodeId) return;
+    this.preview = nodeId;
     this.notify(['tooltip']);
+  }
+
+  /** Records where the user has dragged a pinned card. */
+  setNoteOffset(nodeId: string, offsetX: number, offsetY: number): void {
+    this.notes = this.notes.map((note) =>
+      this.isNoteFor(note, nodeId) ? { ...note, offsetX, offsetY } : note,
+    );
+    this.notify(['tooltip']);
+  }
+
+  private isNoteFor(note: NoteCard, nodeId: string): boolean {
+    return note.nodeId === nodeId && isSamePath(note.path, this.path);
+  }
+
+  /** Drops notes whose step has been deleted or moved away. Returns whether any were. */
+  private pruneNotes(): boolean {
+    const remaining = this.notes.filter((note) => {
+      const context = getLayerAt(this.doc, note.path);
+      return context !== null && findNode(context.layer, note.nodeId) !== undefined;
+    });
+    if (remaining.length === this.notes.length) return false;
+    this.notes = remaining;
+    return true;
   }
 
   /** Emits a toast notification to toast listeners and 'toast' store subscribers. */
@@ -628,20 +653,8 @@ export class AppStore {
           this.selection = null;
           topics.add('selection');
         }
-        if (
-          this.tooltip !== null &&
-          command.selection.kind === 'node' &&
-          this.tooltip.nodeId === command.selection.id
-        ) {
-          this.tooltip = null;
-          topics.add('tooltip');
-        }
         break;
       case 'DROP_NODE_INTO':
-        if (this.tooltip !== null) {
-          this.tooltip = null;
-          topics.add('tooltip');
-        }
         this.selection = { kind: 'node', id: command.targetNodeId };
         topics.add('selection');
         break;
@@ -652,10 +665,10 @@ export class AppStore {
         this.views = {};
         this.collapsedLayers = {};
         this.navBack = [];
-        if (this.tooltip !== null) {
-          this.tooltip = null;
-          topics.add('tooltip');
-        }
+        // Every layer path changes, so open notes can no longer be matched to their steps
+        this.notes = [];
+        this.preview = null;
+        topics.add('tooltip');
         topics.add('navigation');
         topics.add('selection');
         topics.add('view');
@@ -668,6 +681,8 @@ export class AppStore {
       this.path = [];
       topics.add('navigation');
     }
+
+    if (this.pruneNotes()) topics.add('tooltip');
   }
 
   private applyHistoryTransition(
@@ -701,15 +716,8 @@ export class AppStore {
       }
     }
 
-    if (this.tooltip !== null) {
-      const stillVisible =
-        this.tooltip.layerKey === pathKey(this.path) &&
-        findNode(currentLayer, this.tooltip.nodeId) !== undefined;
-      if (!stillVisible) {
-        this.tooltip = null;
-        topics.add('tooltip');
-      }
-    }
+    this.preview = null;
+    if (this.pruneNotes()) topics.add('tooltip');
 
     this.notify(topics);
   }
@@ -725,7 +733,8 @@ export class AppStore {
     this.views = {};
     this.navBack = [];
     this.collapsedLayers = {};
-    this.tooltip = null;
+    this.notes = [];
+    this.preview = null;
     // Undo must never carry one file's chart into another
     this.history = createHistory();
     this.notify(['doc', 'selection', 'navigation', 'view', 'outline', 'tooltip', 'file']);

@@ -494,6 +494,35 @@ describe('UI adapters integration (jsdom)', () => {
     });
   });
 
+  describe('Several note cards', () => {
+    it('stay open across steps and layers until they are closed', async () => {
+      const { open, store } = createHarness();
+      await open();
+      const cards = () => document.querySelectorAll('#tips .tip');
+      const noted = store.getCurrentLayer().layer.nodes.filter((node) => node.note.trim());
+      expect(noted.length).toBeGreaterThan(1);
+
+      for (const node of noted.slice(0, 2)) {
+        store.select({ kind: 'node', id: node.id });
+        pressKey(' ');
+      }
+      pressKey('ArrowRight');
+      expect(cards()).toHaveLength(2);
+
+      // Hidden on another layer, back again on return, and Escape does not close them
+      store.setMode('edit');
+      store.enterNode(noted[0]!.id);
+      expect(cards()).toHaveLength(0);
+      store.setMode('present');
+      pressKey('Escape');
+      expect(cards()).toHaveLength(2);
+
+      store.select({ kind: 'node', id: noted[0]!.id });
+      pressKey(' ');
+      expect(cards()).toHaveLength(1);
+    });
+  });
+
   describe('5. Sub-flow creation, navigation, outline collapse/rename, and + Layer above', () => {
     it('opens sub-flows, navigates via crumbs and outline, collapses/renames layers, wraps in parent layer, and removes sub-flow', async () => {
       const { open, store } = createHarness();
@@ -817,47 +846,36 @@ describe('UI adapters integration (jsdom)', () => {
 
       // Tooltip hover, pin, drag, and close
       const stageEl = queryRequired<HTMLElement>('#stage');
-      const tipEl = queryRequired<HTMLElement>('#tip');
       Object.defineProperty(stageEl, 'clientWidth', { value: 800, configurable: true });
       Object.defineProperty(stageEl, 'clientHeight', { value: 600, configurable: true });
-      Object.defineProperty(tipEl, 'offsetWidth', { value: 180, configurable: true });
-      Object.defineProperty(tipEl, 'offsetHeight', { value: 80, configurable: true });
-      Object.defineProperty(tipEl, 'clientWidth', { value: 180, configurable: true });
-      Object.defineProperty(tipEl, 'clientHeight', { value: 80, configurable: true });
-
-      const infoBadge = queryRequired('#svg .node[data-id="n2"] .info');
-      infoBadge.dispatchEvent(createPointerEvent('pointerover'));
-      expect(tipEl.hidden).toBe(false);
-      expect(tipEl.textContent).toContain('Reception and logging');
-
-      queryRequired('#svg .node[data-id="n2"] .info').dispatchEvent(
-        createPointerEvent('pointerout'),
-      );
-      expect(tipEl.hidden).toBe(true);
+      const card = () => document.querySelector<HTMLElement>('#tips .tip');
+      const badge = queryRequired('#svg .node[data-id="n2"] .info');
+      badge.dispatchEvent(createPointerEvent('pointerover'));
+      expect(card()?.textContent).toContain('Reception and logging');
+      badge.dispatchEvent(createPointerEvent('pointerout'));
+      expect(card()).toBeNull();
 
       // Hovering must leave the badge element in place, or a real browser loops on pointerover
-      const hovered = queryRequired('#svg .node[data-id="n2"] .info');
-      hovered.dispatchEvent(createPointerEvent('pointerover'));
-      expect(queryRequired('#svg .node[data-id="n2"] .info')).toBe(hovered);
+      badge.dispatchEvent(createPointerEvent('pointerover'));
+      expect(queryRequired('#svg .node[data-id="n2"] .info')).toBe(badge);
 
-      // Click .info to pin tooltip
-      hovered.dispatchEvent(createPointerEvent('pointerdown'));
-      expect(tipEl.hidden).toBe(false);
-      expect(tipEl.classList.contains('locked')).toBe(true);
-      expect(hovered.classList.contains('on')).toBe(true);
-
-      // Drag pinned tooltip
-      tipEl.getBoundingClientRect = () => makeRect(10, 10, 180, 80);
-      tipEl.dispatchEvent(createPointerEvent('pointerdown', { clientX: 20, clientY: 20 }));
+      // Click .info to pin, then drag
+      badge.dispatchEvent(createPointerEvent('pointerdown'));
+      const pinned = card()!;
+      expect(pinned.classList.contains('locked')).toBe(true);
+      expect(badge.classList.contains('on')).toBe(true);
+      pinned.getBoundingClientRect = () => makeRect(10, 10, 180, 80);
+      Object.defineProperty(pinned, 'clientWidth', { value: 180, configurable: true });
+      Object.defineProperty(pinned, 'clientHeight', { value: 80, configurable: true });
+      pinned.dispatchEvent(createPointerEvent('pointerdown', { clientX: 20, clientY: 20 }));
       window.dispatchEvent(createPointerEvent('pointermove', { clientX: 60, clientY: 50 }));
       window.dispatchEvent(createPointerEvent('pointerup', { clientX: 60, clientY: 50 }));
-      expect(store.getState().tooltip?.offsetX).not.toBeNull();
+      expect(store.getState().notes[0]?.offsetX).not.toBeNull();
 
-      // Close tooltip via .tip-x
-      queryRequired<HTMLButtonElement>('#tip .tip-x').click();
-      expect(tipEl.hidden).toBe(true);
-      expect(store.getState().tooltip).toBeNull();
-      expect(hovered.classList.contains('on')).toBe(false);
+      queryRequired<HTMLButtonElement>('#tips .tip-x').click();
+      expect(card()).toBeNull();
+      expect(store.getState().notes).toEqual([]);
+      expect(badge.classList.contains('on')).toBe(false);
 
       // Keyboard shortcuts: Ctrl+Z, Ctrl+Y, Delete, Escape
       queryRequired<HTMLButtonElement>('#m-edit').click();
@@ -1109,21 +1127,18 @@ describe('UI adapters integration (jsdom)', () => {
       pressKey('Escape');
       expect(store.getState().path).toEqual([]);
 
-      // Tooltip toggle off on second .info click, Escape closes tooltip
-      queryRequired('#svg .node[data-id="n2"] .info').dispatchEvent(
-        createPointerEvent('pointerdown'),
-      );
-      expect(queryRequired<HTMLElement>('#tip').hidden).toBe(false);
-      queryRequired('#svg .node[data-id="n2"] .info').dispatchEvent(
-        createPointerEvent('pointerdown'),
-      );
-      expect(queryRequired<HTMLElement>('#tip').hidden).toBe(true);
-
-      queryRequired('#svg .node[data-id="n2"] .info').dispatchEvent(
-        createPointerEvent('pointerdown'),
-      );
+      // A second .info click closes the card; Escape leaves cards open
+      const clickInfo = () =>
+        queryRequired('#svg .node[data-id="n2"] .info').dispatchEvent(
+          createPointerEvent('pointerdown'),
+        );
+      clickInfo();
+      expect(document.querySelectorAll('#tips .tip')).toHaveLength(1);
+      clickInfo();
+      expect(document.querySelectorAll('#tips .tip')).toHaveLength(0);
+      clickInfo();
       pressKey('Escape');
-      expect(queryRequired<HTMLElement>('#tip').hidden).toBe(true);
+      expect(document.querySelectorAll('#tips .tip')).toHaveLength(1);
 
       // pagehide and resize handlers
       window.dispatchEvent(new Event('resize'));

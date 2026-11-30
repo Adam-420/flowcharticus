@@ -104,7 +104,7 @@ export class AppShell {
 
     const svgEl = requireElement<SVGSVGElement>(this.doc, 'svg');
     const stageEl = requireElement<HTMLElement>(this.doc, 'stage');
-    const tipEl = requireElement<HTMLElement>(this.doc, 'tip');
+    const tipEl = requireElement<HTMLElement>(this.doc, 'tips');
 
     this.canvas = new CanvasRenderer(
       svgEl,
@@ -526,9 +526,7 @@ export class AppShell {
           this.handleEnterNode(state.selection.id);
         }
       } else if (event.key === 'Escape') {
-        if (state.tooltip) {
-          this.store.hideTooltip();
-        } else if (state.selection) {
+        if (state.selection) {
           this.store.select(null);
         } else {
           this.handleNavigateUp();
@@ -554,8 +552,7 @@ export class AppShell {
       event.preventDefault();
       this.handleNavigateUp();
     } else if (event.key === 'Escape') {
-      if (state.tooltip) this.store.hideTooltip();
-      else this.handleNavigateUp();
+      this.handleNavigateUp();
     } else if (event.key.toLowerCase() === 'f') {
       this.canvas.fitCurrentView();
     } else if (event.key.toLowerCase() === 'l' && selectedId) {
@@ -575,16 +572,14 @@ export class AppShell {
     const current = selection?.kind === 'node' ? findNode(layer, selection.id) : undefined;
     const next = current ? nodeInDirection(layer, current.id, direction) : startNode(layer);
     if (!next) return;
-    this.store.hideTooltip();
     this.store.select({ kind: 'node', id: next.id });
     this.keepNodeInView(next.id);
   }
 
   private toggleNotes(nodeId: string): void {
-    if (this.store.getState().tooltip?.nodeId === nodeId) {
-      this.store.hideTooltip();
-    } else if (findNode(this.store.getCurrentLayer().layer, nodeId)?.note.trim()) {
-      this.store.showTooltip(nodeId, true);
+    const hasNote = findNode(this.store.getCurrentLayer().layer, nodeId)?.note.trim();
+    if (hasNote || this.store.isNotePinned(nodeId)) {
+      this.store.toggleNote(nodeId);
     } else {
       this.store.emitToast('This step has no notes');
     }
@@ -726,7 +721,6 @@ export class AppShell {
       side: this.isPanelOn('side'),
     });
     this.syncPanelButtons();
-    this.store.hideTooltip();
   }
 
   private effectiveTheme(): 'light' | 'dark' {

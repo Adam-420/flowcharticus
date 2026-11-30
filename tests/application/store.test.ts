@@ -136,10 +136,10 @@ describe('AppStore', () => {
     expect(toasts[0]?.message).toBe('A connection already runs the other way');
 
     // DROP_NODE_INTO hides tooltip and selects targetNodeId
-    store.showTooltip('n1', true);
-    expect(store.getState().tooltip).not.toBeNull();
+    store.toggleNote('n1');
+    expect(store.getState().notes).toHaveLength(1);
     store.dispatch({ type: 'DROP_NODE_INTO', path: [], nodeId: 'n1', targetNodeId: 'n2' });
-    expect(store.getState().tooltip).toBeNull();
+    expect(store.getState().notes).toEqual([]);
     expect(store.getState().selection).toEqual({ kind: 'node', id: 'n2' });
 
     // DELETE_SELECTION clears selection
@@ -303,19 +303,15 @@ describe('AppStore', () => {
     expect(store.getState().collapsedLayers['n1']).toBe(true);
     expect(listener).toHaveBeenCalledTimes(1);
 
-    store.showTooltip('n1', false);
-    expect(store.getState().tooltip).toEqual({
-      nodeId: 'n1',
-      layerKey: '',
-      locked: false,
-      offsetX: null,
-      offsetY: null,
-    });
-    store.setTooltipOffset(12, -8);
-    expect(store.getState().tooltip?.offsetX).toBe(12);
-    expect(store.getState().tooltip?.offsetY).toBe(-8);
-    store.hideTooltip();
-    expect(store.getState().tooltip).toBeNull();
+    store.previewNote('n1');
+    expect(store.getState().preview).toBe('n1');
+    store.toggleNote('n1');
+    expect(store.getState().preview).toBeNull();
+    expect(store.isNotePinned('n1')).toBe(true);
+    store.setNoteOffset('n1', 12, -8);
+    expect(store.getState().notes[0]).toMatchObject({ nodeId: 'n1', offsetX: 12, offsetY: -8 });
+    store.closeNote('n1');
+    expect(store.getState().notes).toEqual([]);
 
     const countBeforeUnsub = listener.mock.calls.length;
     expect(countBeforeUnsub).toBeGreaterThanOrEqual(4);
@@ -382,9 +378,9 @@ describe('AppStore', () => {
     // No-op UI helpers when idle/unchanged
     store.setMode('edit');
     store.select(null);
-    store.hideTooltip();
-    store.setTooltipOffset(5, 5);
-    expect(store.getState().tooltip).toBeNull();
+    store.closeNote('nope');
+    store.setNoteOffset('nope', 5, 5);
+    expect(store.getState().notes).toEqual([]);
   });
 });
 

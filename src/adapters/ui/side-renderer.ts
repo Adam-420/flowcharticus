@@ -108,7 +108,7 @@ export class SideRenderer {
           `<li><b>Edit details</b> by selecting a step or a connection.</li>` +
           `<li><b>Nest a step</b> by dragging it onto another step and releasing. It moves into that step&rsquo;s sub-flow (connections to it are removed; Undo restores them).</li>` +
           `<li><b>Link a step</b> to any other layer from the sidebar. Its \u2197 badge then jumps there; Back (or Alt+\u2190) returns.</li>` +
-          `<li><b>Notes:</b> steps with notes show an <b>i</b> badge. Hover it to preview, click to pin (then drag the card wherever you like), click again or press Esc to close.</li>` +
+          `<li><b>Notes:</b> steps with notes show an <b>i</b> badge. Hover it to preview, click to pin (then drag the card wherever you like), click again to close. Several can be open at once.</li>` +
           `<li><b>Keys:</b> Delete removes the selection, Esc goes up a layer, Ctrl+Z undoes, [ and ] hide or show the side panels.</li></ul></div>`;
       } else {
         html +=
