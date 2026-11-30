@@ -82,7 +82,11 @@ export class AppShell {
         : null;
 
     this.dialog = new BrowserDialogAdapter(this.doc);
-    this.toast = new ToastController(requireElement<HTMLElement>(this.doc, 'toast'), this.store, deps.clock);
+    this.toast = new ToastController(
+      requireElement<HTMLElement>(this.doc, 'toast'),
+      this.store,
+      deps.clock,
+    );
 
     const svgEl = requireElement<SVGSVGElement>(this.doc, 'svg');
     const stageEl = requireElement<HTMLElement>(this.doc, 'stage');
@@ -317,8 +321,12 @@ export class AppShell {
       }
     });
 
-    requireElement(this.doc, 'z-in').addEventListener('click', () => this.canvas.zoomAtCenter(1.25));
-    requireElement(this.doc, 'z-out').addEventListener('click', () => this.canvas.zoomAtCenter(0.8));
+    requireElement(this.doc, 'z-in').addEventListener('click', () =>
+      this.canvas.zoomAtCenter(1.25),
+    );
+    requireElement(this.doc, 'z-out').addEventListener('click', () =>
+      this.canvas.zoomAtCenter(0.8),
+    );
     requireElement(this.doc, 'z-fit').addEventListener('click', () => this.canvas.fitCurrentView());
 
     requireElement(this.doc, 'logo').addEventListener('click', () => {
@@ -362,7 +370,9 @@ export class AppShell {
       }
     });
 
-    requireElement(this.doc, 'tg-outline').addEventListener('click', () => this.togglePanel('outline'));
+    requireElement(this.doc, 'tg-outline').addEventListener('click', () =>
+      this.togglePanel('outline'),
+    );
     requireElement(this.doc, 'tg-side').addEventListener('click', () => this.togglePanel('side'));
 
     this.themeBtn.addEventListener('click', () => {

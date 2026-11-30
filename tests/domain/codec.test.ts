@@ -134,10 +134,7 @@ describe('codec', () => {
     it('clones valid link arrays so external mutations do not leak', () => {
       const ids = createTestIds();
       const rawLink = ['n2', 'a2'];
-      const layer = normalizeLayer(
-        { nodes: [{ id: 'n1', link: rawLink }] },
-        ids,
-      );
+      const layer = normalizeLayer({ nodes: [{ id: 'n1', link: rawLink }] }, ids);
       rawLink.push('mutated');
       expect(layer?.nodes[0]?.link).toEqual(['n2', 'a2']);
     });

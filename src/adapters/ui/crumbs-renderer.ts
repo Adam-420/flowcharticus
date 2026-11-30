@@ -60,12 +60,10 @@ export class CrumbsRenderer {
     });
 
     if (state.navBack.length > 0) {
-      html +=
-        `<button type="button" class="btn up" id="back" title="Back to where you followed a link from (Alt+Left)">\u2190 Back</button>`;
+      html += `<button type="button" class="btn up" id="back" title="Back to where you followed a link from (Alt+Left)">\u2190 Back</button>`;
     }
     if (parents.length > 0) {
-      html +=
-        `<button type="button" class="btn up" id="up" title="Back up one layer (Esc)">\u2191 Up one layer</button>`;
+      html += `<button type="button" class="btn up" id="up" title="Back up one layer (Esc)">\u2191 Up one layer</button>`;
     }
 
     this.container.innerHTML = html;

@@ -11,7 +11,9 @@ import type {
 
 /** Returns true when two layer paths have identical segments. */
 export function isSamePath(first: LayerPath, second: LayerPath): boolean {
-  return first.length === second.length && first.every((segment, index) => segment === second[index]);
+  return (
+    first.length === second.length && first.every((segment, index) => segment === second[index])
+  );
 }
 
 /** Returns true when path starts with all segments of prefix. */
@@ -137,11 +139,7 @@ export function mapNodesRecursive(layer: Layer, fn: (node: FlowNode) => FlowNode
 }
 
 /** Immutably rewrites all node links starting with oldPrefix to start with newPrefix instead. */
-export function remapLinks(
-  layer: Layer,
-  oldPrefix: LayerPath,
-  newPrefix: LayerPath,
-): Layer {
+export function remapLinks(layer: Layer, oldPrefix: LayerPath, newPrefix: LayerPath): Layer {
   return mapNodesRecursive(layer, (node) => {
     if (node.link !== null && startsWithPath(node.link, oldPrefix)) {
       return {

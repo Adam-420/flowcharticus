@@ -131,7 +131,11 @@ export class TooltipController {
 
     this.tipEl.addEventListener('pointerdown', (event) => {
       const tip = this.store.getState().tooltip;
-      if (!tip?.locked || event.button !== 0 || (event.target as Element | null)?.closest('.tip-x')) {
+      if (
+        !tip?.locked ||
+        event.button !== 0 ||
+        (event.target as Element | null)?.closest('.tip-x')
+      ) {
         return;
       }
       const rect = this.tipEl.getBoundingClientRect();
@@ -156,8 +160,14 @@ export class TooltipController {
         const stageH = this.stageEl.clientHeight;
         const tipW = this.tipEl.offsetWidth;
         const tipH = this.tipEl.offsetHeight;
-        const left = Math.max(margin, Math.min(origLeft + moveEv.clientX - startX, stageW - tipW - margin));
-        const top = Math.max(margin, Math.min(origTop + moveEv.clientY - startY, stageH - tipH - margin));
+        const left = Math.max(
+          margin,
+          Math.min(origLeft + moveEv.clientX - startX, stageW - tipW - margin),
+        );
+        const top = Math.max(
+          margin,
+          Math.min(origTop + moveEv.clientY - startY, stageH - tipH - margin),
+        );
         this.tipEl.style.left = `${left}px`;
         this.tipEl.style.top = `${top}px`;
         const anchor = this.getIconScreenPos();

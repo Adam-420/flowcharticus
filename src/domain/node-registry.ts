@@ -52,7 +52,9 @@ function hitTestByNorm(
   y: number,
   norm: NormMetric,
 ): boolean {
-  return norm(Math.abs(x - node.x) / (size.width / 2), Math.abs(y - node.y) / (size.height / 2)) <= 1;
+  return (
+    norm(Math.abs(x - node.x) / (size.width / 2), Math.abs(y - node.y) / (size.height / 2)) <= 1
+  );
 }
 
 function defaultSubflowBadgePos(size: Size): Point {

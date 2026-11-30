@@ -15,12 +15,7 @@ import {
 import { createDefaultNodeRegistry } from '../../src/domain/node-registry.js';
 import type { FlowNode, Layer, NodeTypeId, Viewport } from '../../src/domain/types.js';
 
-function makeNode(
-  id: string,
-  type: NodeTypeId = 'step',
-  x = 0,
-  y = 0,
-): FlowNode {
+function makeNode(id: string, type: NodeTypeId = 'step', x = 0, y = 0): FlowNode {
   return {
     id,
     type,
@@ -66,8 +61,8 @@ describe('geometry', () => {
 
   describe('edgeGeometry', () => {
     it('computes straight quadratic curve when hasReversePair is false', () => {
-      const from = makeNode('a', 'step', 0, 0);   // half: 86, 33
-      const to = makeNode('b', 'step', 300, 0);   // half: 86, 33
+      const from = makeNode('a', 'step', 0, 0); // half: 86, 33
+      const to = makeNode('b', 'step', 300, 0); // half: 86, 33
       const geom = edgeGeometry(from, to, false);
 
       expect(geom.control).toEqual({ x: 150, y: 0 });
@@ -122,10 +117,7 @@ describe('geometry', () => {
     });
 
     it('truncates excess lines and appends ellipsis while stripping trailing punctuation', () => {
-      expect(wrapText('Alpha beta gamma, delta epsilon', 11, 2)).toEqual([
-        'Alpha beta',
-        'gamma…',
-      ]);
+      expect(wrapText('Alpha beta gamma, delta epsilon', 11, 2)).toEqual(['Alpha beta', 'gamma…']);
     });
 
     it('returns empty array if maxLines is 0 or negative', () => {
@@ -159,10 +151,7 @@ describe('geometry', () => {
 
     it('returns snapped (minX, maxY + 140) for non-empty layer', () => {
       const layer: Layer = {
-        nodes: [
-          makeNode('a', 'step', 127, 160),
-          makeNode('b', 'step', 380, 245),
-        ],
+        nodes: [makeNode('a', 'step', 127, 160), makeNode('b', 'step', 380, 245)],
         edges: [],
       };
       expect(findDropSpot(layer)).toEqual({ x: 120, y: 380 });

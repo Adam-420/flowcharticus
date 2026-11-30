@@ -84,7 +84,9 @@ export class CanvasRenderer {
       const toNode = nodeById.get(edge.to);
       if (!fromNode || !toNode) continue;
 
-      const hasReverse = layer.edges.some((other) => other.from === edge.to && other.to === edge.from);
+      const hasReverse = layer.edges.some(
+        (other) => other.from === edge.to && other.to === edge.from,
+      );
       const geom = edgeGeometry(fromNode, toNode, hasReverse, this.registry);
       const d = `M${geom.start.x} ${geom.start.y}Q${geom.control.x} ${geom.control.y} ${geom.end.x} ${geom.end.y}`;
       const isSelected = state.selection?.kind === 'edge' && state.selection.id === edge.id;
@@ -169,10 +171,14 @@ export class CanvasRenderer {
       const toNode = nodeById.get(edge.to);
       if (!fromNode || !toNode) continue;
 
-      const edgeEl = this.svgEl.querySelector<SVGGElement>(`.edge[data-id="${CSS.escape(edge.id)}"]`);
+      const edgeEl = this.svgEl.querySelector<SVGGElement>(
+        `.edge[data-id="${CSS.escape(edge.id)}"]`,
+      );
       if (!edgeEl) continue;
 
-      const hasReverse = layer.edges.some((other) => other.from === edge.to && other.to === edge.from);
+      const hasReverse = layer.edges.some(
+        (other) => other.from === edge.to && other.to === edge.from,
+      );
       const geom = edgeGeometry(fromNode, toNode, hasReverse, this.registry);
       const d = `M${geom.start.x} ${geom.start.y}Q${geom.control.x} ${geom.control.y} ${geom.end.x} ${geom.end.y}`;
 
@@ -325,7 +331,13 @@ export class CanvasRenderer {
           break;
         case 'commitMove':
           this.store.dispatch(
-            { type: 'MOVE_NODE', path: state.path, nodeId: effect.nodeId, x: effect.x, y: effect.y },
+            {
+              type: 'MOVE_NODE',
+              path: state.path,
+              nodeId: effect.nodeId,
+              x: effect.x,
+              y: effect.y,
+            },
             { recordUndo: this.dragUndoArmed, saveMode: 'immediate' },
           );
           this.dragUndoArmed = false;

@@ -1,8 +1,4 @@
-import type {
-  StorageLoadResult,
-  StoragePort,
-  StorageSaveResult,
-} from '../../application/ports.js';
+import type { StorageLoadResult, StoragePort, StorageSaveResult } from '../../application/ports.js';
 import type { FlowDocument, IdGenerator } from '../../domain/types.js';
 
 /** Panel visibility preferences persisted by StoragePort. */

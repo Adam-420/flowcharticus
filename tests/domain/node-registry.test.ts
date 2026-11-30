@@ -90,14 +90,10 @@ describe('NodeTypeRegistry', () => {
     );
 
     const dec = defaultNodeRegistry.get('dec');
-    expect(dec.renderShapeSvg(dec.size)).toBe(
-      '<polygon points="0,-54 104,0 0,54 -104,0"/>',
-    );
+    expect(dec.renderShapeSvg(dec.size)).toBe('<polygon points="0,-54 104,0 0,54 -104,0"/>');
 
     const data = defaultNodeRegistry.get('data');
-    expect(data.renderShapeSvg(data.size)).toBe(
-      '<polygon points="-72,-33 88,-33 72,33 -88,33"/>',
-    );
+    expect(data.renderShapeSvg(data.size)).toBe('<polygon points="-72,-33 88,-33 72,33 -88,33"/>');
   });
 
   describe('boundaryPoint', () => {
@@ -118,10 +114,16 @@ describe('NodeTypeRegistry', () => {
       expect(spec.boundaryPoint(step, 100 + 86 * 2, 100 + 33 * 2)).toEqual({ x: 186, y: 133 });
 
       const term = makeNode('term', 0, 0); // half: 86, 27
-      expect(defaultNodeRegistry.get('term').boundaryPoint(term, -200, 0)).toEqual({ x: -86, y: 0 });
+      expect(defaultNodeRegistry.get('term').boundaryPoint(term, -200, 0)).toEqual({
+        x: -86,
+        y: 0,
+      });
 
       const data = makeNode('data', 0, 0); // half: 88, 33
-      expect(defaultNodeRegistry.get('data').boundaryPoint(data, 0, -200)).toEqual({ x: 0, y: -33 });
+      expect(defaultNodeRegistry.get('data').boundaryPoint(data, 0, -200)).toEqual({
+        x: 0,
+        y: -33,
+      });
     });
 
     it('computes L1 diamond boundary intersections for dec', () => {

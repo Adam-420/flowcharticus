@@ -315,7 +315,13 @@ function handlePointerUp(
     case 'connecting': {
       const cursorWorld = toWorld(client, context);
       const registry = context.registry ?? defaultNodeRegistry;
-      const hitNode = hitTestLayer(context.layer, cursorWorld.x, cursorWorld.y, undefined, registry);
+      const hitNode = hitTestLayer(
+        context.layer,
+        cursorWorld.x,
+        cursorWorld.y,
+        undefined,
+        registry,
+      );
       const targetId = hitNode ? hitNode.id : null;
 
       const effects: InteractionEffect[] = [{ type: 'clearConnectionPreview' }];

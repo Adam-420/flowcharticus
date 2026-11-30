@@ -133,9 +133,7 @@ describe('BrowserFileTransferAdapter', () => {
     );
     expect(sanitizeJsonFilename('')).toBe('FlowCharticus_Flowchart.json');
     expect(sanitizeJsonFilename('   ///   ')).toBe('FlowCharticus_Flowchart.json');
-    expect(sanitizeJsonFilename('FlowCharticus_My_Chart.json')).toBe(
-      'FlowCharticus_My_Chart.json',
-    );
+    expect(sanitizeJsonFilename('FlowCharticus_My_Chart.json')).toBe('FlowCharticus_My_Chart.json');
     expect(sanitizeJsonFilename('a'.repeat(100))).toBe(`FlowCharticus_${'a'.repeat(70)}.json`);
   });
 

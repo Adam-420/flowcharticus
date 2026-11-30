@@ -33,10 +33,7 @@ function createSequenceIds(sequence: readonly string[]): IdGenerator {
   };
 }
 
-function makeNode(
-  id: string,
-  overrides: Partial<FlowNode> = {},
-): FlowNode {
+function makeNode(id: string, overrides: Partial<FlowNode> = {}): FlowNode {
   return {
     id,
     type: 'step',
@@ -71,10 +68,7 @@ function makeDoc(): FlowDocument {
         makeNode('n2', { label: 'Second', x: 300, y: 100, type: 'dec' }),
         makeNode('n3', { label: 'Third', x: 500, y: 100, link: ['n1'] }),
       ],
-      edges: [
-        makeEdge('e1', 'n1', 'n2'),
-        makeEdge('e2', 'n2', 'n3', 'Yes'),
-      ],
+      edges: [makeEdge('e1', 'n1', 'n2'), makeEdge('e2', 'n2', 'n3', 'Yes')],
     },
   };
 }
@@ -187,7 +181,8 @@ describe('commands', () => {
     const ids = createTestIds();
 
     expect(
-      executeCommand(doc, { type: 'MOVE_NODE', path: [], nodeId: 'n1', x: 100, y: 100 }, ids).changed,
+      executeCommand(doc, { type: 'MOVE_NODE', path: [], nodeId: 'n1', x: 100, y: 100 }, ids)
+        .changed,
     ).toBe(false);
 
     const moved = executeCommand(
@@ -255,7 +250,10 @@ describe('commands', () => {
       title: 'Collision',
       root: {
         nodes: [
-          makeNode('dup', { label: 'Moved Dup', child: { nodes: [makeNode('inner', { link: ['dup'] })], edges: [] } }),
+          makeNode('dup', {
+            label: 'Moved Dup',
+            child: { nodes: [makeNode('inner', { link: ['dup'] })], edges: [] },
+          }),
           makeNode('target', {
             child: {
               nodes: [makeNode('dup', { x: 100, y: 120 }), makeNode('other', { x: 200, y: 300 })],
@@ -383,7 +381,11 @@ describe('commands', () => {
     expect(delEdge.doc.root.edges.map((e) => e.id)).toEqual(['e1']);
 
     expect(
-      executeCommand(doc, { type: 'DELETE_SELECTION', path: [], selection: { kind: 'node', id: 'nope' } }, ids).changed,
+      executeCommand(
+        doc,
+        { type: 'DELETE_SELECTION', path: [], selection: { kind: 'node', id: 'nope' } },
+        ids,
+      ).changed,
     ).toBe(false);
     expect(JSON.stringify(doc)).toBe(before);
   });
@@ -393,20 +395,12 @@ describe('commands', () => {
     const ids = createTestIds();
 
     // n1 already has a child -> no-op
-    const existing = executeCommand(
-      doc,
-      { type: 'ENSURE_SUBFLOW', path: [], nodeId: 'n1' },
-      ids,
-    );
+    const existing = executeCommand(doc, { type: 'ENSURE_SUBFLOW', path: [], nodeId: 'n1' }, ids);
     expect(existing.changed).toBe(false);
     expect(existing.createdSubflow).toBe(false);
 
     // n2 has no child -> creates Start and End terminals
-    const created = executeCommand(
-      doc,
-      { type: 'ENSURE_SUBFLOW', path: [], nodeId: 'n2' },
-      ids,
-    );
+    const created = executeCommand(doc, { type: 'ENSURE_SUBFLOW', path: [], nodeId: 'n2' }, ids);
     expect(created.changed).toBe(true);
     expect(created.createdSubflow).toBe(true);
     expect(created.doc.root.nodes[1]?.child).toEqual({
@@ -445,15 +439,21 @@ describe('commands', () => {
 
     // No-op if same link already set
     expect(
-      executeCommand(linked.doc, { type: 'SET_LINK', path: [], nodeId: 'n2', targetPath }, ids).changed,
+      executeCommand(linked.doc, { type: 'SET_LINK', path: [], nodeId: 'n2', targetPath }, ids)
+        .changed,
     ).toBe(false);
 
     // Invalid target path or self-layer link rejected
     expect(
-      executeCommand(doc, { type: 'SET_LINK', path: [], nodeId: 'n2', targetPath: ['missing'] }, ids).changed,
+      executeCommand(
+        doc,
+        { type: 'SET_LINK', path: [], nodeId: 'n2', targetPath: ['missing'] },
+        ids,
+      ).changed,
     ).toBe(false);
     expect(
-      executeCommand(doc, { type: 'SET_LINK', path: [], nodeId: 'n2', targetPath: [] }, ids).changed,
+      executeCommand(doc, { type: 'SET_LINK', path: [], nodeId: 'n2', targetPath: [] }, ids)
+        .changed,
     ).toBe(false);
 
     const unlinked = executeCommand(
@@ -474,7 +474,9 @@ describe('commands', () => {
     const ids = createTestIds();
 
     // Empty name rejected
-    expect(executeCommand(doc, { type: 'RENAME_LAYER', path: [], name: '   ' }, ids).changed).toBe(false);
+    expect(executeCommand(doc, { type: 'RENAME_LAYER', path: [], name: '   ' }, ids).changed).toBe(
+      false,
+    );
 
     // Root rename
     const renamedRoot = executeCommand(
@@ -517,9 +519,9 @@ describe('commands', () => {
     expect(wrapper.child?.nodes[0]?.child?.nodes[0]?.link).toEqual(['parent1', 'n1']);
 
     // Empty wrap title rejected
-    expect(
-      executeCommand(doc, { type: 'WRAP_IN_PARENT_LAYER', title: '  ' }, ids).changed,
-    ).toBe(false);
+    expect(executeCommand(doc, { type: 'WRAP_IN_PARENT_LAYER', title: '  ' }, ids).changed).toBe(
+      false,
+    );
 
     // REPLACE_DOCUMENT
     const replacement: FlowDocument = { title: 'Fresh', root: { nodes: [], edges: [] } };

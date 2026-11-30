@@ -172,8 +172,7 @@ function buildEdge(
   explicitLabel?: string,
 ): FlowEdge {
   const existingOuts = layer.edges.filter((edge) => edge.from === fromNode.id).length;
-  const label =
-    explicitLabel ?? registry.get(fromNode.type).defaultOutgoingEdgeLabel(existingOuts);
+  const label = explicitLabel ?? registry.get(fromNode.type).defaultOutgoingEdgeLabel(existingOuts);
   const edgeId = generateUniqueId(existingEdgeIdSet(layer), ids, 'e');
   return { id: edgeId, from: fromNode.id, to: toId, label };
 }
@@ -198,7 +197,9 @@ function executeAddNode(
     ...layer,
     nodes: [...layer.nodes, nextNode],
   }));
-  return nextDoc ? { doc: nextDoc, changed: true, createdNodeId: nodeId } : fail(doc, 'Target layer not found');
+  return nextDoc
+    ? { doc: nextDoc, changed: true, createdNodeId: nodeId }
+    : fail(doc, 'Target layer not found');
 }
 
 function executeAddConnectedNode(
@@ -249,9 +250,7 @@ function executeMoveNode(
   if (node.x === x && node.y === y) {
     return noChange(doc);
   }
-  const nextDoc = updateLayerAt(doc, path, (layer) =>
-    replaceNodeInLayer(layer, { ...node, x, y }),
-  );
+  const nextDoc = updateLayerAt(doc, path, (layer) => replaceNodeInLayer(layer, { ...node, x, y }));
   return nextDoc ? { doc: nextDoc, changed: true } : fail(doc, 'Target layer not found');
 }
 
@@ -316,9 +315,7 @@ function executeDropNodeInto(
     return fail(doc, 'Node not found');
   }
 
-  const nextEdges = ctx.layer.edges.filter(
-    (edge) => edge.from !== nodeId && edge.to !== nodeId,
-  );
+  const nextEdges = ctx.layer.edges.filter((edge) => edge.from !== nodeId && edge.to !== nodeId);
   const removedEdgeCount = ctx.layer.edges.length - nextEdges.length;
   const createdSubflow = targetNode.child === null;
   const targetChild: Layer = targetNode.child ?? { nodes: [], edges: [] };
@@ -541,11 +538,7 @@ function executeEnsureSubflow(
     : fail(doc, 'Target layer not found');
 }
 
-function executeRemoveSubflow(
-  doc: FlowDocument,
-  path: LayerPath,
-  nodeId: string,
-): CommandResult {
+function executeRemoveSubflow(doc: FlowDocument, path: LayerPath, nodeId: string): CommandResult {
   const ctx = getLayerAt(doc, path);
   if (!ctx) {
     return fail(doc, 'Target layer not found');

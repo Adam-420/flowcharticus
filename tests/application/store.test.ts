@@ -1,5 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { ClockPort, IdGenerator, StorageLoadResult, StoragePort, StorageSaveResult } from '../../src/application/ports.js';
+import type {
+  ClockPort,
+  IdGenerator,
+  StorageLoadResult,
+  StoragePort,
+  StorageSaveResult,
+} from '../../src/application/ports.js';
 import { AppStore, type StoreChangeTopic, type ToastEvent } from '../../src/application/store.js';
 import type { FlowDocument, FlowNode, Layer, Point } from '../../src/domain/types.js';
 
@@ -432,10 +438,7 @@ describe('AppStore', () => {
   });
 
   it('manages collapsed layers, tooltips, subscriptions, and non-overlapping spots', () => {
-    const doc = makeDoc([
-      makeNode('n1', { x: 120, y: 160 }),
-      makeNode('n2', { x: 160, y: 160 }),
-    ]);
+    const doc = makeDoc([makeNode('n1', { x: 120, y: 160 }), makeNode('n2', { x: 160, y: 160 })]);
     const store = new AppStore({
       storage: new MockStorage(),
       ids: createMockIds(),
@@ -476,7 +479,9 @@ describe('AppStore', () => {
     const spiralSpot = store.findNonOverlappingSpot({ x: 120, y: 160 });
     const collides = store
       .getCurrentLayer()
-      .layer.nodes.some((n) => Math.abs(n.x - spiralSpot.x) < 40 && Math.abs(n.y - spiralSpot.y) < 40);
+      .layer.nodes.some(
+        (n) => Math.abs(n.x - spiralSpot.x) < 40 && Math.abs(n.y - spiralSpot.y) < 40,
+      );
     expect(collides).toBe(false);
     expect(spiralSpot.x % 20).toBe(0);
     expect(spiralSpot.y % 20).toBe(0);

@@ -1,136 +1,228 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light dark">
-  <title>Flow~Charticus v5</title>
-</head>
-<body data-mode="present">
-  <div id="splash" aria-hidden="true">
-    <svg viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
-      <rect x="9" y="2" width="15" height="11" rx="2"/>
-      <rect x="5.5" y="5.5" width="15" height="11" rx="2"/>
-      <rect x="2" y="9" width="15" height="11" rx="2"/>
-    </svg>
-    <div class="sp-title">Flow~Charticus</div>
-    <div class="sp-sub">By Adam Smith</div>
-  </div>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Flow~Charticus v5</title>
+  </head>
+  <body data-mode="present">
+    <div id="splash" aria-hidden="true">
+      <svg
+        viewBox="0 0 26 26"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.5"
+        stroke-linejoin="round"
+      >
+        <rect x="9" y="2" width="15" height="11" rx="2" />
+        <rect x="5.5" y="5.5" width="15" height="11" rx="2" />
+        <rect x="2" y="9" width="15" height="11" rx="2" />
+      </svg>
+      <div class="sp-title">Flow~Charticus</div>
+      <div class="sp-sub">By Adam Smith</div>
+    </div>
 
-  <div class="app">
-    <header class="top">
-      <div class="brand">
-        <button class="logo" id="logo" type="button" title="Go to the top layer" aria-label="Go to the top layer">
-          <svg width="26" height="26" viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
-            <rect x="9" y="2" width="15" height="11" rx="2" opacity=".4"/>
-            <rect x="5.5" y="5.5" width="15" height="11" rx="2" opacity=".7"/>
-            <rect x="2" y="9" width="15" height="11" rx="2"/>
-          </svg>
-        </button>
-        <input id="title" aria-label="Chart title" autocomplete="off">
-      </div>
-      <div class="seg" role="group" aria-label="Mode">
-        <button id="m-edit" type="button" aria-pressed="false">Edit</button>
-        <button id="m-present" type="button" aria-pressed="true">Present</button>
-      </div>
-      <div class="panels" role="group" aria-label="Panels">
-        <button class="tgl" id="tg-outline" type="button" aria-pressed="true" title="Hide the layers panel ( [ )">
-          <svg width="18" height="14" viewBox="0 0 18 14" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
-            <rect x="1" y="1" width="16" height="12" rx="2"/>
-            <path d="M6.5 1v12"/>
-            <rect x="1" y="1" width="5.5" height="12" rx="2" fill="currentColor" stroke="none" opacity=".45"/>
-          </svg>Layers
-        </button>
-        <button class="tgl" id="tg-side" type="button" aria-pressed="true" title="Hide the details panel ( ] )">
-          <svg width="18" height="14" viewBox="0 0 18 14" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
-            <rect x="1" y="1" width="16" height="12" rx="2"/>
-            <path d="M11.5 1v12"/>
-            <rect x="11.5" y="1" width="5.5" height="12" rx="2" fill="currentColor" stroke="none" opacity=".45"/>
-          </svg>Details
-        </button>
-      </div>
-      <div class="actions">
-        <button class="btn edit-only" id="add-parent" type="button" title="Wrap the current top-level flowchart in a new parent layer">+ Layer above</button>
-        <button class="btn edit-only" id="undo" type="button" title="Undo (Ctrl+Z)">Undo</button>
-        <button class="btn edit-only" id="redo" type="button" title="Redo (Ctrl+Y)">Redo</button>
-        <button class="btn" id="theme" type="button" title="Switch theme">Theme</button>
-        <button class="btn" id="io" type="button">Save / load</button>
-      </div>
-    </header>
-
-    <nav class="outline" aria-label="Layers">
-      <h2 class="kicker">Flowchart layers</h2>
-      <ul id="outline"></ul>
-    </nav>
-
-    <main class="work">
-      <div class="crumbs" id="crumbs" aria-label="Current layer"></div>
-      <div class="stage" id="stage">
-        <svg id="svg" role="application" aria-label="Flowchart canvas"></svg>
-        <div class="toolbar edit-only" id="toolbar"></div>
-        <div class="zoom" role="group" aria-label="Zoom">
-          <button id="z-out" type="button" aria-label="Zoom out">−</button>
-          <button id="z-fit" type="button">Fit</button>
-          <button id="z-in" type="button" aria-label="Zoom in">+</button>
+    <div class="app">
+      <header class="top">
+        <div class="brand">
+          <button
+            class="logo"
+            id="logo"
+            type="button"
+            title="Go to the top layer"
+            aria-label="Go to the top layer"
+          >
+            <svg
+              width="26"
+              height="26"
+              viewBox="0 0 26 26"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <rect x="9" y="2" width="15" height="11" rx="2" opacity=".4" />
+              <rect x="5.5" y="5.5" width="15" height="11" rx="2" opacity=".7" />
+              <rect x="2" y="9" width="15" height="11" rx="2" />
+            </svg>
+          </button>
+          <input id="title" aria-label="Chart title" autocomplete="off" />
         </div>
-        <div class="tip" id="tip" hidden></div>
-        <div id="toast" role="status" aria-live="polite"></div>
-      </div>
-    </main>
+        <div class="seg" role="group" aria-label="Mode">
+          <button id="m-edit" type="button" aria-pressed="false">Edit</button>
+          <button id="m-present" type="button" aria-pressed="true">Present</button>
+        </div>
+        <div class="panels" role="group" aria-label="Panels">
+          <button
+            class="tgl"
+            id="tg-outline"
+            type="button"
+            aria-pressed="true"
+            title="Hide the layers panel ( [ )"
+          >
+            <svg
+              width="18"
+              height="14"
+              viewBox="0 0 18 14"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.5"
+              aria-hidden="true"
+            >
+              <rect x="1" y="1" width="16" height="12" rx="2" />
+              <path d="M6.5 1v12" />
+              <rect
+                x="1"
+                y="1"
+                width="5.5"
+                height="12"
+                rx="2"
+                fill="currentColor"
+                stroke="none"
+                opacity=".45"
+              /></svg
+            >Layers
+          </button>
+          <button
+            class="tgl"
+            id="tg-side"
+            type="button"
+            aria-pressed="true"
+            title="Hide the details panel ( ] )"
+          >
+            <svg
+              width="18"
+              height="14"
+              viewBox="0 0 18 14"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.5"
+              aria-hidden="true"
+            >
+              <rect x="1" y="1" width="16" height="12" rx="2" />
+              <path d="M11.5 1v12" />
+              <rect
+                x="11.5"
+                y="1"
+                width="5.5"
+                height="12"
+                rx="2"
+                fill="currentColor"
+                stroke="none"
+                opacity=".45"
+              /></svg
+            >Details
+          </button>
+        </div>
+        <div class="actions">
+          <button
+            class="btn edit-only"
+            id="add-parent"
+            type="button"
+            title="Wrap the current top-level flowchart in a new parent layer"
+          >
+            + Layer above
+          </button>
+          <button class="btn edit-only" id="undo" type="button" title="Undo (Ctrl+Z)">Undo</button>
+          <button class="btn edit-only" id="redo" type="button" title="Redo (Ctrl+Y)">Redo</button>
+          <button class="btn" id="theme" type="button" title="Switch theme">Theme</button>
+          <button class="btn" id="io" type="button">Save / load</button>
+        </div>
+      </header>
 
-    <aside class="side" id="side" aria-label="Details"></aside>
-  </div>
+      <nav class="outline" aria-label="Layers">
+        <h2 class="kicker">Flowchart layers</h2>
+        <ul id="outline"></ul>
+      </nav>
 
-  <!-- Save / Load dialog -->
-  <div class="overlay" id="dlg" hidden>
-    <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-h">
-      <h2 id="dlg-h">Save and load</h2>
-      <p class="meta">Everything is one unified nested flowchart. Changes autosave to this browser. Download a JSON backup, or import a chart. Importing replaces the current chart, so download a backup first.</p>
-      <textarea id="dlg-text" rows="10" spellcheck="false" aria-label="Chart data"></textarea>
-      <p class="err" id="dlg-err" role="alert"></p>
-      <div class="dlg-actions">
-        <button class="btn primary" id="dlg-copy" type="button">Copy</button>
-        <button class="btn" id="dlg-download" type="button">Download JSON</button>
-        <button class="btn" id="dlg-load" type="button">Load from text</button>
-        <label class="btn" for="dlg-file">Import file</label>
-        <input id="dlg-file" type="file" accept=".json,.txt,application/json,text/plain" style="display:none">
-        <span class="grow"></span>
-        <button class="btn" id="dlg-example" type="button">Load example</button>
-        <button class="btn" id="dlg-blank" type="button">Start blank</button>
-        <button class="btn" id="dlg-close" type="button">Close</button>
+      <main class="work">
+        <div class="crumbs" id="crumbs" aria-label="Current layer"></div>
+        <div class="stage" id="stage">
+          <svg id="svg" role="application" aria-label="Flowchart canvas"></svg>
+          <div class="toolbar edit-only" id="toolbar"></div>
+          <div class="zoom" role="group" aria-label="Zoom">
+            <button id="z-out" type="button" aria-label="Zoom out">−</button>
+            <button id="z-fit" type="button">Fit</button>
+            <button id="z-in" type="button" aria-label="Zoom in">+</button>
+          </div>
+          <div class="tip" id="tip" hidden></div>
+          <div id="toast" role="status" aria-live="polite"></div>
+        </div>
+      </main>
+
+      <aside class="side" id="side" aria-label="Details"></aside>
+    </div>
+
+    <!-- Save / Load dialog -->
+    <div class="overlay" id="dlg" hidden>
+      <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-h">
+        <h2 id="dlg-h">Save and load</h2>
+        <p class="meta">
+          Everything is one unified nested flowchart. Changes autosave to this browser. Download a
+          JSON backup, or import a chart. Importing replaces the current chart, so download a backup
+          first.
+        </p>
+        <textarea id="dlg-text" rows="10" spellcheck="false" aria-label="Chart data"></textarea>
+        <p class="err" id="dlg-err" role="alert"></p>
+        <div class="dlg-actions">
+          <button class="btn primary" id="dlg-copy" type="button">Copy</button>
+          <button class="btn" id="dlg-download" type="button">Download JSON</button>
+          <button class="btn" id="dlg-load" type="button">Load from text</button>
+          <label class="btn" for="dlg-file">Import file</label>
+          <input
+            id="dlg-file"
+            type="file"
+            accept=".json,.txt,application/json,text/plain"
+            style="display: none"
+          />
+          <span class="grow"></span>
+          <button class="btn" id="dlg-example" type="button">Load example</button>
+          <button class="btn" id="dlg-blank" type="button">Start blank</button>
+          <button class="btn" id="dlg-close" type="button">Close</button>
+        </div>
       </div>
     </div>
-  </div>
 
-  <!-- Layer picker dialog -->
-  <div class="overlay" id="pick" hidden>
-    <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="pick-h">
-      <h2 id="pick-h">Link to which layer?</h2>
-      <p class="meta">Pick the flowchart layer this step should jump to. You can go back afterwards with the Back button or Alt+Left.</p>
-      <input id="pick-q" type="search" placeholder="Filter layers by name" aria-label="Filter layers" autocomplete="off">
-      <ul class="pick-list" id="pick-list"></ul>
-      <div class="dlg-actions">
-        <span class="grow"></span>
-        <button class="btn" id="pick-close" type="button">Cancel</button>
+    <!-- Layer picker dialog -->
+    <div class="overlay" id="pick" hidden>
+      <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="pick-h">
+        <h2 id="pick-h">Link to which layer?</h2>
+        <p class="meta">
+          Pick the flowchart layer this step should jump to. You can go back afterwards with the
+          Back button or Alt+Left.
+        </p>
+        <input
+          id="pick-q"
+          type="search"
+          placeholder="Filter layers by name"
+          aria-label="Filter layers"
+          autocomplete="off"
+        />
+        <ul class="pick-list" id="pick-list"></ul>
+        <div class="dlg-actions">
+          <span class="grow"></span>
+          <button class="btn" id="pick-close" type="button">Cancel</button>
+        </div>
       </div>
     </div>
-  </div>
 
-  <!-- Accessible in-app modal dialog (replaces blocking window.prompt/confirm/alert) -->
-  <div class="overlay" id="modal" hidden>
-    <div class="dialog modal-sm" role="dialog" aria-modal="true" aria-labelledby="modal-h">
-      <h2 id="modal-h"></h2>
-      <p class="meta" id="modal-msg"></p>
-      <input id="modal-input" type="text" autocomplete="off" hidden>
-      <p class="err" id="modal-err" role="alert"></p>
-      <div class="dlg-actions">
-        <span class="grow"></span>
-        <button class="btn" id="modal-cancel" type="button">Cancel</button>
-        <button class="btn primary" id="modal-ok" type="button">OK</button>
+    <!-- Accessible in-app modal dialog (replaces blocking window.prompt/confirm/alert) -->
+    <div class="overlay" id="modal" hidden>
+      <div class="dialog modal-sm" role="dialog" aria-modal="true" aria-labelledby="modal-h">
+        <h2 id="modal-h"></h2>
+        <p class="meta" id="modal-msg"></p>
+        <input id="modal-input" type="text" autocomplete="off" hidden />
+        <p class="err" id="modal-err" role="alert"></p>
+        <div class="dlg-actions">
+          <span class="grow"></span>
+          <button class="btn" id="modal-cancel" type="button">Cancel</button>
+          <button class="btn primary" id="modal-ok" type="button">OK</button>
+        </div>
       </div>
     </div>
-  </div>
 
-  <script type="module" src="/src/main.ts"></script>
-</body>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
 </html>

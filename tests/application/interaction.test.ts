@@ -257,7 +257,10 @@ describe('interaction FSM', () => {
       ctx,
     );
     expect(upOnSelf.state).toEqual({ kind: 'idle' });
-    expect(upOnSelf.effects).toEqual([{ type: 'clearConnectionPreview' }, { type: 'renderCanvas' }]);
+    expect(upOnSelf.effects).toEqual([
+      { type: 'clearConnectionPreview' },
+      { type: 'renderCanvas' },
+    ]);
   });
 
   it('pans viewport smoothly and clears selection when clicking empty canvas without dragging', () => {
@@ -306,7 +309,9 @@ describe('interaction FSM', () => {
       presentCtx,
     );
     expect(downPresent.state).toEqual({ kind: 'idle' });
-    expect(downPresent.effects).toEqual([{ type: 'select', selection: { kind: 'node', id: 'n1' } }]);
+    expect(downPresent.effects).toEqual([
+      { type: 'select', selection: { kind: 'node', id: 'n1' } },
+    ]);
 
     const draggingState: InteractionState = {
       kind: 'dragging-node',

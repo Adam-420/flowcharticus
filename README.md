@@ -25,19 +25,19 @@ Flow~Charticus v5 follows a strict **Hexagonal Architecture (Ports & Adapters)**
 
 ## Where to Change Things
 
-| What you want to change | File to open |
-|---|---|
-| Colours, fonts, spacing, dark/light theme | `src/adapters/ui/styles.css` |
-| Shapes (sizes, labels, icons, or adding a new shape) | `src/domain/node-registry.ts` |
-| Shape colours (a new shape needs its own `.t-<id>` rule, or it draws solid black) | `src/adapters/ui/styles.css` |
-| The built-in lab example chart or blank chart | `src/domain/codec.ts` |
-| How arrows curve, text wraps, or snapping works | `src/domain/geometry.ts` |
-| How actions behave (add, move, nest, delete, link) | `src/domain/commands.ts` |
-| The right-hand Details / Inspector sidebar | `src/adapters/ui/side-renderer.ts` |
-| The left-hand Flowchart Layers tree | `src/adapters/ui/outline-renderer.ts` |
-| The top bar, keyboard shortcuts, or splash screen | `src/adapters/ui/app-shell.ts` |
-| The canvas drawing and dragging | `src/adapters/ui/canvas-renderer.ts` |
-| Saving and loading from browser storage | `src/adapters/storage/local-storage.ts` |
+| What you want to change                                                           | File to open                            |
+| --------------------------------------------------------------------------------- | --------------------------------------- |
+| Colours, fonts, spacing, dark/light theme                                         | `src/adapters/ui/styles.css`            |
+| Shapes (sizes, labels, icons, or adding a new shape)                              | `src/domain/node-registry.ts`           |
+| Shape colours (a new shape needs its own `.t-<id>` rule, or it draws solid black) | `src/adapters/ui/styles.css`            |
+| The built-in lab example chart or blank chart                                     | `src/domain/codec.ts`                   |
+| How arrows curve, text wraps, or snapping works                                   | `src/domain/geometry.ts`                |
+| How actions behave (add, move, nest, delete, link)                                | `src/domain/commands.ts`                |
+| The right-hand Details / Inspector sidebar                                        | `src/adapters/ui/side-renderer.ts`      |
+| The left-hand Flowchart Layers tree                                               | `src/adapters/ui/outline-renderer.ts`   |
+| The top bar, keyboard shortcuts, or splash screen                                 | `src/adapters/ui/app-shell.ts`          |
+| The canvas drawing and dragging                                                   | `src/adapters/ui/canvas-renderer.ts`    |
+| Saving and loading from browser storage                                           | `src/adapters/storage/local-storage.ts` |
 
 ## Saving Changes to GitHub
 

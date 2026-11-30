@@ -59,14 +59,7 @@ export type TooltipState = {
 
 /** Granular change topics emitted to store subscribers. */
 export type StoreChangeTopic =
-  | 'doc'
-  | 'selection'
-  | 'navigation'
-  | 'view'
-  | 'mode'
-  | 'tooltip'
-  | 'outline'
-  | 'toast';
+  'doc' | 'selection' | 'navigation' | 'view' | 'mode' | 'tooltip' | 'outline' | 'toast';
 
 /** Toast notification payload emitted by AppStore. */
 export interface ToastEvent {
@@ -325,7 +318,10 @@ export class AppStore {
   }
 
   /** Navigates to the given LayerPath, clearing selection, target cached view, and active tooltip. */
-  navigateTo(path: LayerPath): { readonly moved: boolean; readonly direction: 'in' | 'out' | 'same' } {
+  navigateTo(path: LayerPath): {
+    readonly moved: boolean;
+    readonly direction: 'in' | 'out' | 'same';
+  } {
     if (isSamePath(this.path, path) || getLayerAt(this.doc, path) === null) {
       return { moved: false, direction: 'same' };
     }
@@ -407,7 +403,8 @@ export class AppStore {
     }
 
     const nextBack = [...this.navBack, this.path.slice()];
-    this.navBack = nextBack.length > MAX_NAV_BACK ? nextBack.slice(nextBack.length - MAX_NAV_BACK) : nextBack;
+    this.navBack =
+      nextBack.length > MAX_NAV_BACK ? nextBack.slice(nextBack.length - MAX_NAV_BACK) : nextBack;
 
     const nav = this.navigateTo(targetPath);
     if (!nav.moved) {

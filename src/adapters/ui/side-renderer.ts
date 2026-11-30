@@ -33,10 +33,8 @@ export class SideRenderer {
     const state = this.store.getState();
     const { layer, parents } = this.store.getCurrentLayer();
     const parent = parents[parents.length - 1];
-    const node =
-      state.selection?.kind === 'node' ? findNode(layer, state.selection.id) : undefined;
-    const edge =
-      state.selection?.kind === 'edge' ? findEdge(layer, state.selection.id) : undefined;
+    const node = state.selection?.kind === 'node' ? findNode(layer, state.selection.id) : undefined;
+    const edge = state.selection?.kind === 'edge' ? findEdge(layer, state.selection.id) : undefined;
 
     let html = '';
 
@@ -72,7 +70,9 @@ export class SideRenderer {
         `<div class="sec"><div class="kicker">${escapeHtml(spec.label)}</div>` +
         `<h2 class="big">${escapeHtml(node.label || 'Untitled')}</h2>` +
         (node.who ? `<p class="who-line">${escapeHtml(node.who)}</p>` : '') +
-        (node.note ? `<p class="note">${escapeHtml(node.note)}</p>` : `<p class="meta">No notes on this step.</p>`) +
+        (node.note
+          ? `<p class="note">${escapeHtml(node.note)}</p>`
+          : `<p class="meta">No notes on this step.</p>`) +
         (node.child
           ? `<button type="button" class="btn primary" data-act="open">Open sub-flow (${node.child.nodes.length} steps)</button>`
           : '') +
@@ -111,8 +111,7 @@ export class SideRenderer {
           `<li><b>Notes:</b> steps with notes show an <b>i</b> badge. Hover it to preview, click to pin (then drag the card wherever you like), click again or press Esc to close.</li>` +
           `<li><b>Keys:</b> Delete removes the selection, Esc goes up a layer, Ctrl+Z undoes, [ and ] hide or show the side panels.</li></ul></div>`;
       } else {
-        html +=
-          `<div class="sec"><p class="meta">Click a step for details. Hover or click the <b>i</b> badge on a step to read its notes. Click a \u2197 badge to jump to the layer it links to; Back or Alt+\u2190 returns. Click a \u25b8 badge, or double-click a step, to open the flowchart inside it. Esc goes back up.</p></div>`;
+        html += `<div class="sec"><p class="meta">Click a step for details. Hover or click the <b>i</b> badge on a step to read its notes. Click a \u2197 badge to jump to the layer it links to; Back or Alt+\u2190 returns. Click a \u25b8 badge, or double-click a step, to open the flowchart inside it. Esc goes back up.</p></div>`;
       }
     }
 
@@ -160,26 +159,46 @@ export class SideRenderer {
       if (state.selection?.kind === 'node') {
         if (target.id === 'f-label') {
           this.store.dispatch(
-            { type: 'UPDATE_NODE', path: state.path, nodeId: state.selection.id, patch: { label: target.value } },
+            {
+              type: 'UPDATE_NODE',
+              path: state.path,
+              nodeId: state.selection.id,
+              patch: { label: target.value },
+            },
             { recordUndo: false, saveMode: 'debounced' },
           );
           this.store.commitUndoSnapshot();
         } else if (target.id === 'f-who') {
           this.store.dispatch(
-            { type: 'UPDATE_NODE', path: state.path, nodeId: state.selection.id, patch: { who: target.value } },
+            {
+              type: 'UPDATE_NODE',
+              path: state.path,
+              nodeId: state.selection.id,
+              patch: { who: target.value },
+            },
             { recordUndo: false, saveMode: 'debounced' },
           );
           this.store.commitUndoSnapshot();
         } else if (target.id === 'f-note') {
           this.store.dispatch(
-            { type: 'UPDATE_NODE', path: state.path, nodeId: state.selection.id, patch: { note: target.value } },
+            {
+              type: 'UPDATE_NODE',
+              path: state.path,
+              nodeId: state.selection.id,
+              patch: { note: target.value },
+            },
             { recordUndo: false, saveMode: 'debounced' },
           );
           this.store.commitUndoSnapshot();
         }
       } else if (state.selection?.kind === 'edge' && target.id === 'e-label') {
         this.store.dispatch(
-          { type: 'UPDATE_EDGE', path: state.path, edgeId: state.selection.id, label: target.value },
+          {
+            type: 'UPDATE_EDGE',
+            path: state.path,
+            edgeId: state.selection.id,
+            label: target.value,
+          },
           { recordUndo: false, saveMode: 'debounced' },
         );
         this.store.commitUndoSnapshot();
@@ -192,7 +211,12 @@ export class SideRenderer {
       const state = this.store.getState();
       if (state.selection?.kind !== 'node') return;
       this.store.dispatch(
-        { type: 'UPDATE_NODE', path: state.path, nodeId: state.selection.id, patch: { type: target.value } },
+        {
+          type: 'UPDATE_NODE',
+          path: state.path,
+          nodeId: state.selection.id,
+          patch: { type: target.value },
+        },
         { recordUndo: false, saveMode: 'debounced' },
       );
       this.store.commitTextEdit();
@@ -208,7 +232,11 @@ export class SideRenderer {
         this.callbacks.onEnterNode(state.selection.id);
       } else if (act === 'rm-child' && state.selection?.kind === 'node') {
         if (!armConfirmButton(button)) return;
-        this.store.dispatch({ type: 'REMOVE_SUBFLOW', path: state.path, nodeId: state.selection.id });
+        this.store.dispatch({
+          type: 'REMOVE_SUBFLOW',
+          path: state.path,
+          nodeId: state.selection.id,
+        });
       } else if (act === 'link-pick') {
         this.callbacks.onOpenLinkPicker();
       } else if (act === 'link-go' && state.selection?.kind === 'node') {
@@ -216,7 +244,11 @@ export class SideRenderer {
       } else if (act === 'link-rm' && state.selection?.kind === 'node') {
         this.store.dispatch({ type: 'REMOVE_LINK', path: state.path, nodeId: state.selection.id });
       } else if ((act === 'del-node' || act === 'del-edge') && state.selection) {
-        this.store.dispatch({ type: 'DELETE_SELECTION', path: state.path, selection: state.selection });
+        this.store.dispatch({
+          type: 'DELETE_SELECTION',
+          path: state.path,
+          selection: state.selection,
+        });
       } else if (act === 'flip' && state.selection?.kind === 'edge') {
         this.store.dispatch({ type: 'FLIP_EDGE', path: state.path, edgeId: state.selection.id });
       }

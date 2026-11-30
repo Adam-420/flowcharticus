@@ -1,12 +1,5 @@
-import type {
-  StorageLoadResult,
-  StoragePort,
-  StorageSaveResult,
-} from '../../application/ports.js';
-import {
-  normalizeDocument,
-  serializeDocument,
-} from '../../domain/codec.js';
+import type { StorageLoadResult, StoragePort, StorageSaveResult } from '../../application/ports.js';
+import { normalizeDocument, serializeDocument } from '../../domain/codec.js';
 import type { FlowDocument, IdGenerator } from '../../domain/types.js';
 
 /** localStorage keys for document, backup, panels, and theme. */
@@ -67,7 +60,10 @@ function preserveUnreadableChart(store: KeyValueStore, rawChart: string): string
   }
 }
 
-function buildLoadResult(document: FlowDocument | null, warning: string | undefined): StorageLoadResult {
+function buildLoadResult(
+  document: FlowDocument | null,
+  warning: string | undefined,
+): StorageLoadResult {
   return warning !== undefined ? { document, warning } : { document };
 }
 

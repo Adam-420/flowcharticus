@@ -119,12 +119,14 @@ function createPointerEvent(
   return event;
 }
 
-function createHarness(options: {
-  initialDocument?: FlowDocument | null;
-  prefersReducedMotion?: boolean;
-  theme?: 'light' | 'dark';
-  panelPrefs?: { outline: boolean; side: boolean };
-} = {}): TestHarness {
+function createHarness(
+  options: {
+    initialDocument?: FlowDocument | null;
+    prefersReducedMotion?: boolean;
+    theme?: 'light' | 'dark';
+    panelPrefs?: { outline: boolean; side: boolean };
+  } = {},
+): TestHarness {
   const ids = new SequenceIdGenerator();
   const initialDocument =
     options.initialDocument === undefined ? createSeedDocument(ids) : options.initialDocument;
@@ -267,7 +269,9 @@ describe('UI adapters integration (jsdom)', () => {
       expect(queryRequired('#m-edit').getAttribute('aria-pressed')).toBe('false');
       expect(document.getElementById('splash')).toBeNull();
 
-      const toolbarButtons = Array.from(document.querySelectorAll<HTMLElement>('#toolbar [data-add]'));
+      const toolbarButtons = Array.from(
+        document.querySelectorAll<HTMLElement>('#toolbar [data-add]'),
+      );
       expect(toolbarButtons.map((btn) => btn.dataset.add)).toEqual(
         defaultNodeRegistry.list().map((spec) => spec.id),
       );
@@ -417,7 +421,9 @@ describe('UI adapters integration (jsdom)', () => {
       queryRequired<HTMLButtonElement>('#m-edit').click();
 
       // Enter sub-flow via badge click on node n2
-      queryRequired('#svg .node[data-id="n2"] .badge').dispatchEvent(createPointerEvent('pointerdown'));
+      queryRequired('#svg .node[data-id="n2"] .badge').dispatchEvent(
+        createPointerEvent('pointerdown'),
+      );
       expect(store.getState().path).toEqual(['n2']);
       expect(queryRequired('#crumbs').textContent).toContain('Reception and logging');
 
@@ -472,7 +478,9 @@ describe('UI adapters integration (jsdom)', () => {
 
       // Remove sub-flow via armed confirm button in sidebar
       const parentNodeId = store.getState().doc.root.nodes[0]?.id ?? '';
-      queryRequired(`#svg .node[data-id="${parentNodeId}"]`).dispatchEvent(createPointerEvent('pointerdown'));
+      queryRequired(`#svg .node[data-id="${parentNodeId}"]`).dispatchEvent(
+        createPointerEvent('pointerdown'),
+      );
       const rmChildBtn = queryRequired<HTMLButtonElement>('#side [data-act="rm-child"]');
       rmChildBtn.click();
       expect(rmChildBtn.textContent).toBe('Click again to confirm');
@@ -521,7 +529,9 @@ describe('UI adapters integration (jsdom)', () => {
 
       // Follow link via SVG .lnk badge in present mode
       queryRequired<HTMLButtonElement>('#m-present').click();
-      queryRequired('#svg .node[data-id="n1"] .lnk').dispatchEvent(createPointerEvent('pointerdown'));
+      queryRequired('#svg .node[data-id="n1"] .lnk').dispatchEvent(
+        createPointerEvent('pointerdown'),
+      );
       expect(store.getState().path).toEqual(['n4']);
 
       // Navigate back via Alt+ArrowLeft
@@ -572,7 +582,9 @@ describe('UI adapters integration (jsdom)', () => {
       // Download JSON
       queryRequired<HTMLButtonElement>('#dlg-download').click();
       expect(fileTransfer.downloads).toHaveLength(1);
-      expect(fileTransfer.downloads[0]?.filename).toBe('FlowCharticus_Example_sample_lifecycle.json');
+      expect(fileTransfer.downloads[0]?.filename).toBe(
+        'FlowCharticus_Example_sample_lifecycle.json',
+      );
 
       // Invalid JSON error
       const textarea = queryRequired<HTMLTextAreaElement>('#dlg-text');
@@ -702,11 +714,15 @@ describe('UI adapters integration (jsdom)', () => {
       expect(tipEl.hidden).toBe(false);
       expect(tipEl.textContent).toContain('Reception and logging');
 
-      queryRequired('#svg .node[data-id="n2"] .info').dispatchEvent(createPointerEvent('pointerout'));
+      queryRequired('#svg .node[data-id="n2"] .info').dispatchEvent(
+        createPointerEvent('pointerout'),
+      );
       expect(tipEl.hidden).toBe(true);
 
       // Click .info to pin tooltip
-      queryRequired('#svg .node[data-id="n2"] .info').dispatchEvent(createPointerEvent('pointerdown'));
+      queryRequired('#svg .node[data-id="n2"] .info').dispatchEvent(
+        createPointerEvent('pointerdown'),
+      );
       expect(tipEl.hidden).toBe(false);
       expect(tipEl.classList.contains('locked')).toBe(true);
 
@@ -736,7 +752,9 @@ describe('UI adapters integration (jsdom)', () => {
       expect(store.getState().selection).toBeNull();
 
       // Select and Delete via keyboard
-      queryRequired(`#svg .node[data-id="${addedId}"]`).dispatchEvent(createPointerEvent('pointerdown'));
+      queryRequired(`#svg .node[data-id="${addedId}"]`).dispatchEvent(
+        createPointerEvent('pointerdown'),
+      );
       pressKey('Delete');
       expect(store.getState().doc.root.nodes.some((node) => node.id === addedId)).toBe(false);
 
@@ -874,9 +892,13 @@ describe('UI adapters integration (jsdom)', () => {
       queryRequired('#svg .node[data-id="n1"] .handle').dispatchEvent(
         createPointerEvent('pointerdown', { clientX: aScreenX, clientY: aScreenY }),
       );
-      window.dispatchEvent(createPointerEvent('pointermove', { clientX: bScreenX, clientY: bScreenY }));
+      window.dispatchEvent(
+        createPointerEvent('pointermove', { clientX: bScreenX, clientY: bScreenY }),
+      );
       expect(queryRequired('#svg .node[data-id="n3"]').classList.contains('target')).toBe(true);
-      window.dispatchEvent(createPointerEvent('pointerup', { clientX: bScreenX, clientY: bScreenY }));
+      window.dispatchEvent(
+        createPointerEvent('pointerup', { clientX: bScreenX, clientY: bScreenY }),
+      );
       expect(store.getCurrentLayer().layer.edges.length).toBe(edgesBefore + 1);
 
       // Drag node n1 onto node n3 (commitDropInto)
@@ -884,9 +906,13 @@ describe('UI adapters integration (jsdom)', () => {
       queryRequired('#svg .node[data-id="n1"]').dispatchEvent(
         createPointerEvent('pointerdown', { clientX: aScreenX, clientY: aScreenY }),
       );
-      window.dispatchEvent(createPointerEvent('pointermove', { clientX: bScreenX, clientY: bScreenY }));
+      window.dispatchEvent(
+        createPointerEvent('pointermove', { clientX: bScreenX, clientY: bScreenY }),
+      );
       expect(queryRequired('#svg .node[data-id="n3"]').classList.contains('drop')).toBe(true);
-      window.dispatchEvent(createPointerEvent('pointerup', { clientX: bScreenX, clientY: bScreenY }));
+      window.dispatchEvent(
+        createPointerEvent('pointerup', { clientX: bScreenX, clientY: bScreenY }),
+      );
       expect(store.getCurrentLayer().layer.nodes.length).toBe(rootCountBeforeDrop - 1);
       expect(queryRequired('#toast').textContent).toContain('Moved');
 
@@ -927,7 +953,9 @@ describe('UI adapters integration (jsdom)', () => {
       expect(document.getElementById('splash')).toBeNull();
 
       // Flash animation on entering subflow and navigating back up
-      queryRequired('#svg .node[data-id="n2"] .badge').dispatchEvent(createPointerEvent('pointerdown'));
+      queryRequired('#svg .node[data-id="n2"] .badge').dispatchEvent(
+        createPointerEvent('pointerdown'),
+      );
       expect(animateSpy).toHaveBeenCalledTimes(1);
       queryRequired<HTMLButtonElement>('#up').click();
       expect(animateSpy).toHaveBeenCalledTimes(2);
@@ -959,12 +987,18 @@ describe('UI adapters integration (jsdom)', () => {
       expect(store.getState().path).toEqual([]);
 
       // Tooltip toggle off on second .info click, Escape closes tooltip
-      queryRequired('#svg .node[data-id="n2"] .info').dispatchEvent(createPointerEvent('pointerdown'));
+      queryRequired('#svg .node[data-id="n2"] .info').dispatchEvent(
+        createPointerEvent('pointerdown'),
+      );
       expect(queryRequired<HTMLElement>('#tip').hidden).toBe(false);
-      queryRequired('#svg .node[data-id="n2"] .info').dispatchEvent(createPointerEvent('pointerdown'));
+      queryRequired('#svg .node[data-id="n2"] .info').dispatchEvent(
+        createPointerEvent('pointerdown'),
+      );
       expect(queryRequired<HTMLElement>('#tip').hidden).toBe(true);
 
-      queryRequired('#svg .node[data-id="n2"] .info').dispatchEvent(createPointerEvent('pointerdown'));
+      queryRequired('#svg .node[data-id="n2"] .info').dispatchEvent(
+        createPointerEvent('pointerdown'),
+      );
       pressKey('Escape');
       expect(queryRequired<HTMLElement>('#tip').hidden).toBe(true);
 

@@ -15,13 +15,7 @@ import {
   startsWithPath,
   updateLayerAt,
 } from '../../src/domain/tree.js';
-import type {
-  FlowDocument,
-  FlowEdge,
-  FlowNode,
-  Layer,
-  LayerPath,
-} from '../../src/domain/types.js';
+import type { FlowDocument, FlowEdge, FlowNode, Layer, LayerPath } from '../../src/domain/types.js';
 
 function makeNode(
   id: string,
@@ -59,10 +53,7 @@ function makeSampleDoc(): FlowDocument {
     edges: [makeEdge('e2', 'b1', 'b2', 'Next')],
   };
   const root: Layer = {
-    nodes: [
-      makeNode('a', 'Receive', childLayer),
-      makeNode('other', '', null, []),
-    ],
+    nodes: [makeNode('a', 'Receive', childLayer), makeNode('other', '', null, [])],
     edges: [makeEdge('e1', 'a', 'other')],
   };
   return { title: 'Sample Flow', root };

@@ -14,10 +14,7 @@ export function snapToGrid(value: number, gridSize = 20): number {
 }
 
 /** Returns the half-width and half-height of a node using the provided registry. */
-export function halfSize(
-  node: FlowNode,
-  registry: NodeTypeRegistry = defaultNodeRegistry,
-): Point {
+export function halfSize(node: FlowNode, registry: NodeTypeRegistry = defaultNodeRegistry): Point {
   const { width, height } = registry.get(node.type).size;
   return { x: width / 2, y: height / 2 };
 }
@@ -85,7 +82,9 @@ export function wrapText(text: string, maxChars: number, maxLines: number): stri
     lines.length = maxLines;
     const lastLine = lines[maxLines - 1];
     if (lastLine !== undefined) {
-      const trimmed = lastLine.slice(0, Math.max(1, lastLine.length - 1)).replace(/[\s.,;:…]+$/, '');
+      const trimmed = lastLine
+        .slice(0, Math.max(1, lastLine.length - 1))
+        .replace(/[\s.,;:…]+$/, '');
       lines[maxLines - 1] = `${trimmed}…`;
     }
   }
