@@ -1105,6 +1105,147 @@ html[data-side='off'] .edge-tgl.right svg {
   color: var(--accent);
 }
 
+/* Penguins never take clicks; the glow keeps their black outlines visible in dark mode */
+.penguin {
+  pointer-events: none;
+  filter: drop-shadow(0 0 2px rgb(255 255 255 / 0.55));
+}
+.penguin svg {
+  display: block;
+  width: 100%;
+}
+.penguin-greeter {
+  width: 110px;
+  margin: 0 auto 8px;
+  transform-origin: 50% 100%;
+  animation: penguin-wave 1.6s ease-in-out infinite;
+}
+.penguin-napper {
+  position: absolute;
+  left: 18px;
+  bottom: 12px;
+  z-index: 2;
+  width: min(252px, 45%);
+  transform-origin: 50% 100%;
+  animation: penguin-breathe 3s ease-in-out infinite;
+}
+.penguin-courier {
+  position: absolute;
+  bottom: 62px;
+  left: 100%;
+  z-index: 4;
+  width: 84px;
+  height: 82px;
+  animation: courier-drive 2.6s linear both;
+}
+.courier-side,
+.courier-front {
+  position: absolute;
+  inset: auto 0 0;
+}
+.penguin-courier .courier-file {
+  position: absolute;
+  right: -10px;
+  top: 14px;
+  width: 26px;
+  rotate: 10deg;
+}
+.courier-side {
+  animation: courier-side 2.6s step-end both;
+}
+.courier-front {
+  animation: courier-front 2.6s step-end both;
+}
+/* Drive in, stop to look at you, drive off */
+@keyframes courier-drive {
+  0% {
+    left: 100%;
+  }
+  38%,
+  62% {
+    left: calc(50% - 42px);
+  }
+  100% {
+    left: -110px;
+  }
+}
+@keyframes courier-side {
+  0% {
+    visibility: visible;
+  }
+  40% {
+    visibility: hidden;
+  }
+  60%,
+  100% {
+    visibility: visible;
+  }
+}
+@keyframes courier-front {
+  0% {
+    visibility: hidden;
+  }
+  40% {
+    visibility: visible;
+  }
+  60%,
+  100% {
+    visibility: hidden;
+  }
+}
+/* The stoner's smoke: two copies of one wisp, half a cycle apart, rising and fading */
+.penguin-napper svg {
+  overflow: visible;
+}
+.smoke {
+  fill: #aab4ba;
+  stroke: none;
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: smoke-rise 3.2s linear infinite both;
+}
+.smoke.second {
+  animation-delay: 1.6s;
+}
+@keyframes smoke-rise {
+  0% {
+    opacity: 0;
+    transform: translate(0, 12%) scale(0.5, 0.4);
+  }
+  25% {
+    opacity: 0.8;
+    transform: translate(6%, -4%) scale(0.9, 0.85) skewX(-6deg);
+  }
+  60% {
+    opacity: 0.5;
+    transform: translate(-8%, -24%) scale(1.1) skewX(7deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(10%, -50%) scale(1.5, 1.25) skewX(-8deg);
+  }
+}
+@keyframes penguin-wave {
+  0%,
+  100% {
+    rotate: -4deg;
+  }
+  50% {
+    rotate: 4deg;
+  }
+}
+@keyframes penguin-breathe {
+  50% {
+    scale: 1.03 0.95;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .penguin,
+  .smoke {
+    animation: none;
+  }
+}
+
 @media (max-width: 900px) {
   .app {
     height: auto;

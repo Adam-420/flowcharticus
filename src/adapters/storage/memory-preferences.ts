@@ -14,6 +14,7 @@ export interface InMemoryPreferencesOptions {
 export class InMemoryPreferencesAdapter implements PreferencesPort {
   private panelPrefs: PanelPreferences;
   private theme: ThemePreference | null;
+  private penguins = true;
 
   constructor(options: InMemoryPreferencesOptions = {}) {
     this.panelPrefs = { ...(options.panelPrefs ?? { outline: true, side: true }) };
@@ -38,5 +39,13 @@ export class InMemoryPreferencesAdapter implements PreferencesPort {
   /** Persists the selected color theme preference. */
   saveTheme(theme: ThemePreference): void {
     this.theme = theme;
+  }
+
+  loadPenguins(): boolean {
+    return this.penguins;
+  }
+
+  savePenguins(on: boolean): void {
+    this.penguins = on;
   }
 }

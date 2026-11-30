@@ -431,6 +431,31 @@ describe('UI adapters integration (jsdom)', () => {
     });
   });
 
+  describe('Penguins', () => {
+    it('greets, couriers saved charts, naps when idle, and can be sent home', async () => {
+      const { open, clock, preferences } = createHarness({ prefersReducedMotion: false });
+      await open();
+      expect(document.querySelector('#start .penguin-greeter svg')).not.toBeNull();
+
+      pressKey('s', { ctrlKey: true });
+      await vi.waitFor(() => expect(document.querySelector('.penguin-courier')).not.toBeNull());
+      clock.advanceBy(2600);
+      expect(document.querySelector('.penguin-courier')).toBeNull();
+
+      clock.advanceBy(10_000);
+      expect(document.querySelector('.penguin-napper')).not.toBeNull();
+      pressKey('Shift');
+      expect(document.querySelector('.penguin-napper')).toBeNull();
+
+      const toggle = queryRequired<HTMLButtonElement>('#tg-penguins');
+      toggle.click();
+      expect(preferences.loadPenguins()).toBe(false);
+      expect(toggle.getAttribute('aria-pressed')).toBe('false');
+      clock.advanceBy(10_000);
+      expect(document.querySelector('.penguin')).toBeNull();
+    });
+  });
+
   describe('Panel mascot', () => {
     it('sends a mushroom to slide panels, then cleans up, even when interrupted', async () => {
       const { open, clock } = createHarness({ prefersReducedMotion: false });

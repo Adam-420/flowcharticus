@@ -29,6 +29,8 @@ export interface PreferencesPort {
   savePanelPrefs(prefs: PanelPreferences): void;
   loadTheme(): ThemePreference | null;
   saveTheme(theme: ThemePreference): void;
+  loadPenguins(): boolean;
+  savePenguins(on: boolean): void;
 }
 
 /** Port for writing plain text to the system clipboard. */

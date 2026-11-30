@@ -49,6 +49,7 @@ describe('LocalPreferencesAdapter', () => {
     expect(STORAGE_KEYS).toEqual({
       PANEL_KEY: 'flowcharticus-panels',
       THEME_KEY: 'flowcharticus-theme',
+      PENGUINS_KEY: 'flowcharticus-penguins',
     });
   });
 

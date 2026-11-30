@@ -22,6 +22,7 @@ import {
 import { escapeHtml, requireElement } from './dom-utils.js';
 import { MascotController, type PanelName } from './mascot.js';
 import { OutlineRenderer } from './outline-renderer.js';
+import { PenguinController } from './penguins.js';
 import { SideRenderer } from './side-renderer.js';
 import { StartScreenController } from './start-screen.js';
 import { ToastController } from './toast.js';
@@ -57,6 +58,7 @@ export class AppShell {
   private readonly layerPicker: LayerPickerController;
   private readonly startScreen: StartScreenController;
   private readonly mascot: MascotController;
+  private readonly penguins: PenguinController;
 
   private readonly titleInput: HTMLInputElement;
   private readonly undoBtn: HTMLButtonElement;
@@ -165,6 +167,15 @@ export class AppShell {
     });
 
     this.mascot = new MascotController(this.doc, stageEl.parentElement ?? stageEl, deps.clock);
+
+    this.penguins = new PenguinController({
+      doc: this.doc,
+      stage: stageEl,
+      greetingHost: this.doc.querySelector<HTMLElement>('#start .dialog'),
+      clock: deps.clock,
+      motion: deps.motion,
+    });
+    this.applyPenguins(this.preferences.loadPenguins());
 
     this.renderToolbarFromRegistry();
     this.bindControls();
@@ -404,7 +415,12 @@ export class AppShell {
 
     this.mediaQuery?.addEventListener?.('change', () => this.syncThemeButton());
 
-    requireElement(this.doc, 'save').addEventListener('click', () => void this.store.save());
+    requireElement(this.doc, 'save').addEventListener('click', () => void this.save());
+    requireElement(this.doc, 'tg-penguins').addEventListener('click', () => {
+      const on = !this.preferences.loadPenguins();
+      this.preferences.savePenguins(on);
+      this.applyPenguins(on);
+    });
     requireElement(this.doc, 'open-file').addEventListener('click', () => void this.openAnother());
 
     window.addEventListener('beforeunload', (event) => {
@@ -423,7 +439,7 @@ export class AppShell {
       // Handled first so Ctrl+S works while typing and never opens the browser's "Save page"
       if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 's') {
         event.preventDefault();
-        if (!event.repeat && !this.dialog.isOpen()) void this.store.save();
+        if (!event.repeat && !this.dialog.isOpen()) void this.save();
         return;
       }
 
@@ -498,6 +514,18 @@ export class AppShell {
         }
       }
     });
+  }
+
+  private async save(): Promise<void> {
+    const result = await this.store.save();
+    if (result.status === 'ok') this.penguins.deliver();
+  }
+
+  private applyPenguins(on: boolean): void {
+    this.penguins.setEnabled(on);
+    const btn = requireElement<HTMLButtonElement>(this.doc, 'tg-penguins');
+    btn.setAttribute('aria-pressed', String(on));
+    btn.title = on ? 'Send the penguins home' : 'Bring the penguins back';
   }
 
   private async openAnother(): Promise<void> {

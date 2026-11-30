@@ -8,6 +8,7 @@ import type {
 export const STORAGE_KEYS = {
   PANEL_KEY: 'flowcharticus-panels',
   THEME_KEY: 'flowcharticus-theme',
+  PENGUINS_KEY: 'flowcharticus-penguins',
 } as const;
 
 /** Minimal synchronous key-value storage abstraction (compatible with window.localStorage). */
@@ -106,6 +107,20 @@ export class LocalPreferencesAdapter implements PreferencesPort {
       this.store.setItem(STORAGE_KEYS.THEME_KEY, theme);
     } catch {
       // Ignore storage write errors for non-critical theme preference.
+    }
+  }
+
+  /** Penguins are on unless they have been explicitly switched off. */
+  loadPenguins(): boolean {
+    return !this.store || safeGetItem(this.store, STORAGE_KEYS.PENGUINS_KEY) !== 'off';
+  }
+
+  /** Persists whether penguins are shown, ignoring storage errors. */
+  savePenguins(on: boolean): void {
+    try {
+      this.store?.setItem(STORAGE_KEYS.PENGUINS_KEY, on ? 'on' : 'off');
+    } catch {
+      // Ignore storage write errors for non-critical UI preferences.
     }
   }
 }
