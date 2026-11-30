@@ -11,8 +11,8 @@ import type { FlowDocument, IdGenerator } from '../../domain/types.js';
 
 /** localStorage keys for document, backup, panels, and theme. */
 export const STORAGE_KEYS = {
-  KEY: 'flowcharticus-unified-v4',
-  BACKUP_KEY: 'flowcharticus-unified-v4-unreadable-backup',
+  KEY: 'flowcharticus-chart',
+  BACKUP_KEY: 'flowcharticus-chart-unreadable-backup',
   PANEL_KEY: 'flowcharticus-panels',
   THEME_KEY: 'flowcharticus-theme',
 } as const;
@@ -58,9 +58,9 @@ function parseDocument(
   }
 }
 
-function preserveUnreadableV4(store: KeyValueStore, rawV4: string): string {
+function preserveUnreadableChart(store: KeyValueStore, rawChart: string): string {
   try {
-    store.setItem(STORAGE_KEYS.BACKUP_KEY, rawV4);
+    store.setItem(STORAGE_KEYS.BACKUP_KEY, rawChart);
     return `Your saved chart could not be read. The raw data was kept in this browser as "${STORAGE_KEYS.BACKUP_KEY}".`;
   } catch {
     return 'Your saved chart could not be read and could not be backed up. Do not edit; ask for help recovering it.';
@@ -79,26 +79,26 @@ export class LocalStorageAdapter implements StoragePort {
     this.store = store !== undefined ? store : resolveBrowserLocalStorage();
   }
 
-  /** Loads the v4 document, preserving corrupted data in BACKUP_KEY. */
+  /** Loads the saved chart, preserving corrupted data in BACKUP_KEY. */
   load(ids: IdGenerator): StorageLoadResult {
     if (!this.store) {
       return { document: null };
     }
 
     let warning: string | undefined;
-    const rawV4 = safeGetItem(this.store, STORAGE_KEYS.KEY);
-    if (rawV4 !== null && rawV4.length > 0) {
-      const validV4 = parseDocument(rawV4, ids, normalizeDocument);
-      if (validV4) {
-        return { document: validV4 };
+    const rawChart = safeGetItem(this.store, STORAGE_KEYS.KEY);
+    if (rawChart !== null && rawChart.length > 0) {
+      const validChart = parseDocument(rawChart, ids, normalizeDocument);
+      if (validChart) {
+        return { document: validChart };
       }
-      warning = preserveUnreadableV4(this.store, rawV4);
+      warning = preserveUnreadableChart(this.store, rawChart);
     }
 
     return buildLoadResult(null, warning);
   }
 
-  /** Serializes and writes the v4 document, returning an error result if storage fails. */
+  /** Serializes and writes the chart, returning an error result if storage fails. */
   save(doc: FlowDocument): StorageSaveResult {
     if (!this.store) {
       return { ok: false, error: SAVE_ERROR_MESSAGE };

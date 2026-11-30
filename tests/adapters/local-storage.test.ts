@@ -56,7 +56,7 @@ class FakeKeyValueStore implements KeyValueStore {
   }
 }
 
-function makeV4Doc(title = 'Unified Chart'): FlowDocument {
+function makeDoc(title = 'Test Chart'): FlowDocument {
   return {
     title,
     root: {
@@ -91,8 +91,8 @@ function makeV4Doc(title = 'Unified Chart'): FlowDocument {
 
 describe('LocalStorageAdapter', () => {
   it('defines exact storage keys', () => {
-    expect(STORAGE_KEYS.KEY).toBe('flowcharticus-unified-v4');
-    expect(STORAGE_KEYS.BACKUP_KEY).toBe('flowcharticus-unified-v4-unreadable-backup');
+    expect(STORAGE_KEYS.KEY).toBe('flowcharticus-chart');
+    expect(STORAGE_KEYS.BACKUP_KEY).toBe('flowcharticus-chart-unreadable-backup');
     expect(STORAGE_KEYS.PANEL_KEY).toBe('flowcharticus-panels');
     expect(STORAGE_KEYS.THEME_KEY).toBe('flowcharticus-theme');
   });
@@ -105,21 +105,21 @@ describe('LocalStorageAdapter', () => {
     expect(nullAdapter.load(createSequenceIds())).toEqual({ document: null });
   });
 
-  it('loads and normalizes a valid v4 document without warnings', () => {
+  it('loads and normalizes a valid saved chart without warnings', () => {
     const store = new FakeKeyValueStore({
-      [STORAGE_KEYS.KEY]: JSON.stringify(makeV4Doc('Valid v4')),
+      [STORAGE_KEYS.KEY]: JSON.stringify(makeDoc('Valid chart')),
     });
     const adapter = new LocalStorageAdapter(store);
 
     const result = adapter.load(createSequenceIds());
     expect(result.warning).toBeUndefined();
-    expect(result.document?.title).toBe('Valid v4');
+    expect(result.document?.title).toBe('Valid chart');
     expect(result.document?.root.nodes).toHaveLength(2);
     expect(result.document?.root.edges).toHaveLength(1);
     expect(store.rawGet(STORAGE_KEYS.BACKUP_KEY)).toBeUndefined();
   });
 
-  it('preserves raw corrupted v4 data in BACKUP_KEY with exact warning message', () => {
+  it('preserves raw corrupted chart data in BACKUP_KEY with exact warning message', () => {
     const corrupted = '{not valid json!!!';
     const store = new FakeKeyValueStore({
       [STORAGE_KEYS.KEY]: corrupted,
@@ -129,12 +129,12 @@ describe('LocalStorageAdapter', () => {
     const result = adapter.load(createSequenceIds());
     expect(result.document).toBeNull();
     expect(result.warning).toBe(
-      'Your saved chart could not be read. The raw data was kept in this browser as "flowcharticus-unified-v4-unreadable-backup".',
+      'Your saved chart could not be read. The raw data was kept in this browser as "flowcharticus-chart-unreadable-backup".',
     );
     expect(store.rawGet(STORAGE_KEYS.BACKUP_KEY)).toBe(corrupted);
   });
 
-  it('preserves structurally invalid v4 data in BACKUP_KEY', () => {
+  it('preserves structurally invalid chart data in BACKUP_KEY', () => {
     const invalidShape = JSON.stringify({ title: 'Broken', root: 'not-a-layer' });
     const store = new FakeKeyValueStore({
       [STORAGE_KEYS.KEY]: invalidShape,
@@ -144,12 +144,12 @@ describe('LocalStorageAdapter', () => {
     const result = adapter.load(createSequenceIds());
     expect(result.document).toBeNull();
     expect(result.warning).toBe(
-      'Your saved chart could not be read. The raw data was kept in this browser as "flowcharticus-unified-v4-unreadable-backup".',
+      'Your saved chart could not be read. The raw data was kept in this browser as "flowcharticus-chart-unreadable-backup".',
     );
     expect(store.rawGet(STORAGE_KEYS.BACKUP_KEY)).toBe(invalidShape);
   });
 
-  it('returns recovery warning when corrupted v4 backup write fails', () => {
+  it('returns recovery warning when corrupted chart backup write fails', () => {
     const store = new FakeKeyValueStore(
       { [STORAGE_KEYS.KEY]: '{corrupted' },
       { throwOnSet: [STORAGE_KEYS.BACKUP_KEY] },
@@ -163,10 +163,10 @@ describe('LocalStorageAdapter', () => {
     );
   });
 
-  it('saves serialized v4 document and returns ok: true', () => {
+  it('saves serialized chart and returns ok: true', () => {
     const store = new FakeKeyValueStore();
     const adapter = new LocalStorageAdapter(store);
-    const doc = makeV4Doc('Saved v4');
+    const doc = makeDoc('Saved chart');
 
     const saveResult = adapter.save(doc);
     expect(saveResult).toEqual({ ok: true });
@@ -179,7 +179,7 @@ describe('LocalStorageAdapter', () => {
   it('returns ok: false with error when save throws a quota error or store is null', () => {
     const quotaStore = new FakeKeyValueStore({}, { throwOnSet: [STORAGE_KEYS.KEY] });
     const quotaAdapter = new LocalStorageAdapter(quotaStore);
-    const quotaResult = quotaAdapter.save(makeV4Doc());
+    const quotaResult = quotaAdapter.save(makeDoc());
 
     expect(quotaResult.ok).toBe(false);
     expect(quotaResult.error).toBe(
@@ -187,7 +187,7 @@ describe('LocalStorageAdapter', () => {
     );
 
     const nullAdapter = new LocalStorageAdapter(null);
-    const nullResult = nullAdapter.save(makeV4Doc());
+    const nullResult = nullAdapter.save(makeDoc());
     expect(nullResult.ok).toBe(false);
     expect(nullResult.error).toBeTruthy();
   });
