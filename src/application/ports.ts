@@ -16,7 +16,18 @@ export interface ChartFilePort {
   pickNew(suggestedName: string): Promise<ChartFile | null>;
 }
 
-export type ThemePreference = 'light' | 'dark';
+/** Every theme that can be chosen. 'auto' follows the computer's light or dark setting. */
+export const THEMES = [
+  'auto',
+  'light',
+  'dark',
+  'high-contrast',
+  'sepia',
+  'midnight',
+  'forest',
+] as const;
+
+export type ThemePreference = (typeof THEMES)[number];
 
 export interface PanelPreferences {
   outline: boolean;

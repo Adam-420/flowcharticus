@@ -3,6 +3,7 @@ import type {
   PreferencesPort,
   ThemePreference,
 } from '../../application/ports.js';
+import { THEMES } from '../../application/ports.js';
 
 /** localStorage keys for panels and theme. */
 export const STORAGE_KEYS = {
@@ -86,14 +87,14 @@ export class LocalPreferencesAdapter implements PreferencesPort {
     }
   }
 
-  /** Loads the persisted color theme preference ('light' | 'dark' | null). */
+  /** Loads the persisted color theme preference, or null if unset or unrecognised. */
   loadTheme(): ThemePreference | null {
     if (!this.store) {
       return null;
     }
 
     const raw = safeGetItem(this.store, STORAGE_KEYS.THEME_KEY);
-    return raw === 'light' || raw === 'dark' ? raw : null;
+    return THEMES.find((theme) => theme === raw) ?? null;
   }
 
   /** Persists the color theme preference safely, ignoring storage errors. */

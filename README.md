@@ -40,7 +40,7 @@ Flow~Charticus v5 follows a strict **Hexagonal Architecture (Ports & Adapters)**
 
 | What you want to change                                                           | File to open                                      |
 | --------------------------------------------------------------------------------- | ------------------------------------------------- |
-| Colours, fonts, spacing, dark/light theme                                         | `src/adapters/ui/styles.css`                      |
+| Colours, fonts, spacing, colour themes                                            | `src/adapters/ui/styles.css`                      |
 | Shapes (sizes, labels, icons, or adding a new shape)                              | `src/domain/node-registry.ts`                     |
 | Shape colours (a new shape needs its own `.t-<id>` rule, or it draws solid black) | `src/adapters/ui/styles.css`                      |
 | The blank chart (and the sample chart used by tests)                              | `src/domain/codec.ts`                             |

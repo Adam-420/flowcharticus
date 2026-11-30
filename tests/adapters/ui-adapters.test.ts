@@ -6,6 +6,7 @@ import type {
   ClockPort,
   FileTransferPort,
   MotionPreferencePort,
+  ThemePreference,
 } from '../../src/application/ports.js';
 import { AppStore } from '../../src/application/store.js';
 import { SequenceIdGenerator } from '../../src/adapters/browser/browser-ports.js';
@@ -130,7 +131,7 @@ function createPointerEvent(
 function createHarness(
   options: {
     prefersReducedMotion?: boolean;
-    theme?: 'light' | 'dark';
+    theme?: ThemePreference;
     panelPrefs?: { outline: boolean; side: boolean };
   } = {},
 ): TestHarness {
@@ -868,15 +869,21 @@ describe('UI adapters integration (jsdom)', () => {
       store.undo();
       queryRequired<HTMLButtonElement>('#m-present').click();
 
-      // Theme toggle
-      const themeBtn = queryRequired<HTMLButtonElement>('#theme');
-      expect(themeBtn.textContent).toContain('Dark');
-      themeBtn.click();
-      expect(document.documentElement.dataset.theme).toBe('dark');
-      expect(preferences.loadTheme()).toBe('dark');
-      expect(themeBtn.textContent).toContain('Light');
-      themeBtn.click();
-      expect(document.documentElement.dataset.theme).toBe('light');
+      // Theme list
+      const themes = queryRequired<HTMLSelectElement>('#theme');
+      expect(themes.value).toBe('auto');
+      const choose = (value: string): void => {
+        themes.value = value;
+        themes.dispatchEvent(new Event('change'));
+      };
+      for (const theme of ['dark', 'high-contrast', 'sepia', 'midnight', 'forest', 'light']) {
+        choose(theme);
+        expect(document.documentElement.dataset.theme).toBe(theme);
+        expect(preferences.loadTheme()).toBe(theme);
+      }
+      choose('auto');
+      expect(document.documentElement.dataset.theme).toBeUndefined();
+      expect(preferences.loadTheme()).toBe('auto');
 
       // Tooltip hover, pin, drag, and close
       const stageEl = queryRequired<HTMLElement>('#stage');

@@ -128,7 +128,15 @@
           </button>
           <button class="btn edit-only" id="undo" type="button" title="Undo (Ctrl+Z)">Undo</button>
           <button class="btn edit-only" id="redo" type="button" title="Redo (Ctrl+Y)">Redo</button>
-          <button class="btn" id="theme" type="button" title="Switch theme">Theme</button>
+          <select class="btn" id="theme" aria-label="Theme" title="Theme">
+            <option value="auto">Auto</option>
+            <option value="light">Light</option>
+            <option value="dark">Dark</option>
+            <option value="high-contrast">High contrast</option>
+            <option value="sepia">Sepia</option>
+            <option value="midnight">Midnight</option>
+            <option value="forest">Forest</option>
+          </select>
           <button class="btn" id="io" type="button">Import / export</button>
           <button class="btn" id="open-file" type="button">Open file</button>
           <button class="btn primary" id="save" type="button" title="Save (Ctrl+S)">Save</button>

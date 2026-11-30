@@ -101,7 +101,7 @@ describe('LocalPreferencesAdapter', () => {
     expect(adapter.loadTheme()).toBe('light');
 
     const invalidStore = new FakeKeyValueStore({
-      [STORAGE_KEYS.THEME_KEY]: 'sepia',
+      [STORAGE_KEYS.THEME_KEY]: 'neon',
     });
     expect(new LocalPreferencesAdapter(invalidStore).loadTheme()).toBeNull();
 

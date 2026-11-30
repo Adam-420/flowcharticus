@@ -5,6 +5,7 @@ import type {
   MotionPreferencePort,
   PreferencesPort,
 } from '../../application/ports.js';
+import { THEMES, type ThemePreference } from '../../application/ports.js';
 import type { AppStore, StoreChangeTopic } from '../../application/store.js';
 import { screenToWorld } from '../../domain/geometry.js';
 import { canRedo, canUndo } from '../../domain/history.js';
@@ -71,8 +72,7 @@ export class AppShell {
   private readonly redoBtn: HTMLButtonElement;
   private readonly editModeBtn: HTMLButtonElement;
   private readonly presentModeBtn: HTMLButtonElement;
-  private readonly themeBtn: HTMLButtonElement;
-  private readonly mediaQuery: MediaQueryList | null;
+  private readonly themeSelect: HTMLSelectElement;
   private lastPath: LayerPath = [];
 
   constructor(deps: AppShellDeps) {
@@ -89,11 +89,7 @@ export class AppShell {
     this.redoBtn = requireElement<HTMLButtonElement>(this.doc, 'redo');
     this.editModeBtn = requireElement<HTMLButtonElement>(this.doc, 'm-edit');
     this.presentModeBtn = requireElement<HTMLButtonElement>(this.doc, 'm-present');
-    this.themeBtn = requireElement<HTMLButtonElement>(this.doc, 'theme');
-    this.mediaQuery =
-      typeof window !== 'undefined' && typeof window.matchMedia === 'function'
-        ? window.matchMedia('(prefers-color-scheme: dark)')
-        : null;
+    this.themeSelect = requireElement<HTMLSelectElement>(this.doc, 'theme');
 
     this.dialog = new BrowserDialogAdapter(this.doc);
     this.toast = new ToastController(
@@ -181,7 +177,6 @@ export class AppShell {
     this.bindKeyboardShortcuts();
     this.bindStoreSubscriptions();
     this.syncPanelButtons();
-    this.syncThemeButton();
     this.runSplashAnimation();
   }
 
@@ -205,8 +200,7 @@ export class AppShell {
 
   private applySavedPreferences(): void {
     const { dataset } = this.doc.documentElement;
-    const theme = this.preferences.loadTheme();
-    if (theme) dataset.theme = theme;
+    this.applyTheme(this.preferences.loadTheme() ?? 'auto');
     const panels = this.preferences.loadPanelPrefs();
     if (!panels.outline) dataset.outline = 'off';
     if (!panels.side) dataset.side = 'off';
@@ -457,14 +451,13 @@ export class AppShell {
     );
     requireElement(this.doc, 'edge-side').addEventListener('click', () => this.togglePanel('side'));
 
-    this.themeBtn.addEventListener('click', () => {
-      const next = this.effectiveTheme() === 'dark' ? 'light' : 'dark';
-      this.doc.documentElement.dataset.theme = next;
-      this.preferences.saveTheme(next);
-      this.syncThemeButton();
+    this.themeSelect.addEventListener('change', () => {
+      const theme = THEMES.find((name) => name === this.themeSelect.value) ?? 'auto';
+      this.applyTheme(theme);
+      this.preferences.saveTheme(theme);
+      // Otherwise keyboard shortcuts and arrow keys would still go to the list
+      this.themeSelect.blur();
     });
-
-    this.mediaQuery?.addEventListener?.('change', () => this.syncThemeButton());
 
     requireElement(this.doc, 'save').addEventListener('click', () => void this.store.save());
     requireElement(this.doc, 'open-file').addEventListener('click', () => void this.openAnother());
@@ -752,18 +745,12 @@ export class AppShell {
     this.syncPanelButtons();
   }
 
-  private effectiveTheme(): 'light' | 'dark' {
-    const explicit = this.doc.documentElement.dataset.theme;
-    if (explicit === 'light' || explicit === 'dark') return explicit;
-    return this.mediaQuery?.matches ? 'dark' : 'light';
-  }
-
-  private syncThemeButton(): void {
-    const current = this.effectiveTheme();
-    const next = current === 'dark' ? 'light' : 'dark';
-    this.themeBtn.textContent = current === 'dark' ? '\u2600 Light' : '\u263e Dark';
-    this.themeBtn.title = `Switch to ${next} theme`;
-    this.themeBtn.setAttribute('aria-label', this.themeBtn.title);
+  private applyTheme(theme: ThemePreference): void {
+    const { dataset } = this.doc.documentElement;
+    // With no theme set, the styles follow the computer's setting
+    if (theme === 'auto') delete dataset.theme;
+    else dataset.theme = theme;
+    requireElement<HTMLSelectElement>(this.doc, 'theme').value = theme;
   }
 
   private runSplashAnimation(): void {
