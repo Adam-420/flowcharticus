@@ -4,7 +4,7 @@ A recursive, multi-layer flowchart editor and presenter that builds to a single 
 
 ## Quick Start
 
-You need [Node.js](https://nodejs.org/) installed: version 22.12 or newer within 22, version 24, or version 26 and later.
+You need [Node.js](https://nodejs.org/) installed: version 22.13 or newer within 22, version 24, or version 26 and later.
 
 ```bash
 npm install            # Install dev/build/test tools (first time only)
