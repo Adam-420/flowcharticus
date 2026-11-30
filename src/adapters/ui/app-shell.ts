@@ -385,6 +385,10 @@ export class AppShell {
       this.togglePanel('outline'),
     );
     requireElement(this.doc, 'tg-side').addEventListener('click', () => this.togglePanel('side'));
+    requireElement(this.doc, 'edge-outline').addEventListener('click', () =>
+      this.togglePanel('outline'),
+    );
+    requireElement(this.doc, 'edge-side').addEventListener('click', () => this.togglePanel('side'));
 
     this.themeBtn.addEventListener('click', () => {
       const next = this.effectiveTheme() === 'dark' ? 'light' : 'dark';
@@ -550,15 +554,20 @@ export class AppShell {
   }
 
   private syncPanelButtons(): void {
-    const specs: readonly (readonly ['outline' | 'side', string, string, string])[] = [
-      ['outline', 'tg-outline', 'layers', '['],
-      ['side', 'tg-side', 'details', ']'],
+    const specs: readonly (readonly ['outline' | 'side', string, string])[] = [
+      ['outline', 'layers', '['],
+      ['side', 'details', ']'],
     ];
-    for (const [which, id, label, key] of specs) {
-      const btn = requireElement<HTMLButtonElement>(this.doc, id);
+    for (const [which, label, key] of specs) {
+      const btn = requireElement<HTMLButtonElement>(this.doc, `tg-${which}`);
+      const edge = requireElement<HTMLButtonElement>(this.doc, `edge-${which}`);
       const on = this.isPanelOn(which);
+      const action = `${on ? 'Hide' : 'Show'} the ${label} panel`;
       btn.setAttribute('aria-pressed', String(on));
-      btn.title = `${on ? 'Hide' : 'Show'} the ${label} panel ( ${key} )`;
+      btn.title = `${action} ( ${key} )`;
+      edge.setAttribute('aria-expanded', String(on));
+      edge.setAttribute('aria-label', action);
+      edge.title = btn.title;
     }
   }
 

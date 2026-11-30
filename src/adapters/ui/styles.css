@@ -268,6 +268,42 @@ html[data-side='off'] .side {
   flex-direction: column;
   min-width: 0;
   min-height: 0;
+  position: relative;
+}
+/* Chevron tabs on the sidebar edges; kept outside the panels so they remain when collapsed */
+.edge-tgl {
+  position: absolute;
+  top: 50%;
+  translate: 0 -50%;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 48px;
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  background: var(--panel);
+  color: var(--muted);
+  cursor: pointer;
+}
+.edge-tgl:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.edge-tgl.left {
+  left: 0;
+  border-left: 0;
+  border-radius: 0 7px 7px 0;
+}
+.edge-tgl.right {
+  right: 0;
+  border-right: 0;
+  border-radius: 7px 0 0 7px;
+}
+html[data-outline='off'] .edge-tgl.left svg,
+html[data-side='off'] .edge-tgl.right svg {
+  rotate: 180deg;
 }
 .crumbs {
   display: flex;
@@ -1009,6 +1045,10 @@ html[data-side='off'] .side {
   .side {
     border: 0;
     border-top: 1px solid var(--line);
+  }
+  /* Panels stack below the canvas here, so side chevrons would point the wrong way */
+  .edge-tgl {
+    display: none;
   }
   html,
   body {

@@ -708,6 +708,19 @@ describe('UI adapters integration (jsdom)', () => {
       pressKey(']');
       expect(document.documentElement.dataset.side).toBeUndefined();
 
+      // Sidebar edge chevrons stay in sync with the top bar buttons
+      for (const which of ['outline', 'side'] as const) {
+        const edge = queryRequired<HTMLButtonElement>(`#edge-${which}`);
+        edge.click();
+        expect(document.documentElement.dataset[which]).toBe('off');
+        expect(edge.getAttribute('aria-expanded')).toBe('false');
+        expect(edge.getAttribute('aria-label')).toMatch(/^Show /);
+        expect(queryRequired(`#tg-${which}`).getAttribute('aria-pressed')).toBe('false');
+        edge.click();
+        expect(document.documentElement.dataset[which]).toBeUndefined();
+        expect(edge.getAttribute('aria-expanded')).toBe('true');
+      }
+
       // Theme toggle
       const themeBtn = queryRequired<HTMLButtonElement>('#theme');
       expect(themeBtn.textContent).toContain('Dark');
