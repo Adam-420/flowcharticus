@@ -21,6 +21,7 @@ import {
 } from './dialog-adapter.js';
 import { escapeHtml, requireElement } from './dom-utils.js';
 import { OutlineRenderer } from './outline-renderer.js';
+import { PanelSlider, type PanelName } from './panel-slider.js';
 import { SideRenderer } from './side-renderer.js';
 import { StartScreenController } from './start-screen.js';
 import { ToastController } from './toast.js';
@@ -55,6 +56,7 @@ export class AppShell {
   private readonly saveLoadDialog: SaveLoadDialogController;
   private readonly layerPicker: LayerPickerController;
   private readonly startScreen: StartScreenController;
+  private readonly slider: PanelSlider;
 
   private readonly titleInput: HTMLInputElement;
   private readonly undoBtn: HTMLButtonElement;
@@ -161,6 +163,8 @@ export class AppShell {
       this.store.setMode(created ? 'edit' : 'present');
       this.fitNextFrame();
     });
+
+    this.slider = new PanelSlider(this.doc.documentElement, deps.clock);
 
     this.renderToolbarFromRegistry();
     this.bindControls();
@@ -573,8 +577,7 @@ export class AppShell {
   }
 
   private togglePanel(which: 'outline' | 'side'): void {
-    this.flipPanel(which);
-    requestAnimationFrame(() => {
+    this.slidePanel(which, () => {
       this.store.clearAllViews();
       this.canvas.applyView();
     });
@@ -586,8 +589,17 @@ export class AppShell {
    */
   private revealDetails(nodeId: string): void {
     if (this.isPanelOn('side')) return;
-    this.flipPanel('side');
-    requestAnimationFrame(() => this.keepNodeInView(nodeId));
+    this.slidePanel('side', () => this.keepNodeInView(nodeId));
+  }
+
+  /** Opens or closes a panel. follow keeps the canvas in step with its new size. */
+  private slidePanel(which: PanelName, follow: () => void): void {
+    // Narrow windows stack the panels, so there is nothing to slide sideways
+    const narrow = window.matchMedia?.('(max-width: 900px)').matches ?? false;
+    const animate = !narrow && !this.motion.prefersReducedMotion();
+    if (animate) this.slider.slide(which, follow);
+    this.flipPanel(which);
+    if (!animate) requestAnimationFrame(follow);
   }
 
   /** Pans left just far enough if the narrower canvas now cuts off the node. */

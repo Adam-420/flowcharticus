@@ -76,9 +76,42 @@ html[data-outline='off'] .app {
 html[data-side='off'] .app {
   --wr: 0px;
 }
-html[data-outline='off'] .outline,
-html[data-side='off'] .side {
+html[data-outline='off']:not([data-sliding-outline]) .outline,
+html[data-side='off']:not([data-sliding-side]) .side {
   display: none;
+}
+
+/* Panel slide: panels keep their width and move off screen instead of squashing */
+html[data-sliding-outline] .app,
+html[data-sliding-side] .app {
+  overflow: hidden;
+  transition: grid-template-columns 0.24s ease-out;
+}
+html[data-sliding-outline] .outline {
+  width: 232px;
+  min-width: 0;
+  justify-self: end;
+  animation: panel-in 0.24s ease-out both;
+}
+html[data-sliding-side] .side {
+  width: 300px;
+  min-width: 0;
+  justify-self: start;
+  animation: panel-in 0.24s ease-out both;
+}
+html[data-sliding-outline][data-outline='off'] .outline,
+html[data-sliding-side][data-side='off'] .side {
+  animation-name: panel-out;
+}
+@keyframes panel-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes panel-out {
+  to {
+    opacity: 0;
+  }
 }
 
 .tgl {

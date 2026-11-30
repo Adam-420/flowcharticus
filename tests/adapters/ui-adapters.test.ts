@@ -431,6 +431,27 @@ describe('UI adapters integration (jsdom)', () => {
     });
   });
 
+  describe('Panel slide', () => {
+    it('marks a panel as sliding for the length of the transition, even if re-toggled', async () => {
+      const { open, clock } = createHarness({ prefersReducedMotion: false });
+      await open();
+      const root = document.documentElement;
+      // The shared stub runs frames instantly, which would never let a frame loop yield
+      vi.stubGlobal('requestAnimationFrame', () => 1);
+      const chevron = queryRequired<HTMLButtonElement>('#edge-side');
+
+      chevron.click();
+      expect(root.hasAttribute('data-sliding-side')).toBe(true);
+      clock.advanceBy(100);
+      chevron.click();
+      clock.advanceBy(200);
+      expect(root.hasAttribute('data-sliding-side')).toBe(true);
+      clock.advanceBy(40);
+      expect(root.hasAttribute('data-sliding-side')).toBe(false);
+      expect(root.dataset.side).toBeUndefined();
+    });
+  });
+
   describe('5. Sub-flow creation, navigation, outline collapse/rename, and + Layer above', () => {
     it('opens sub-flows, navigates via crumbs and outline, collapses/renames layers, wraps in parent layer, and removes sub-flow', async () => {
       const { open, store } = createHarness();
