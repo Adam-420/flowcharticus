@@ -11,6 +11,9 @@ npm install            # Install dev/build/test tools (first time only)
 npm run dev            # Live preview that refreshes as you save
 npm test               # Run the unit & UI integration tests
 npm run test:coverage  # Run tests with v8 coverage report
+npm run lint           # Check the code for common mistakes
+npm run format         # Tidy the formatting of all files
+npm run check          # Everything GitHub checks: format, lint, tests, build
 npm run build          # Typecheck + build standalone dist/FlowCharticus.html
 ```
 
@@ -41,7 +44,7 @@ Flow~Charticus v5 follows a strict **Hexagonal Architecture (Ports & Adapters)**
 
 ## Saving Changes to GitHub
 
-Check that `npm test` and `npm run build` pass, then:
+Run `npm run format`, check that `npm run check` passes, then:
 
 ```bash
 git add -A
@@ -49,4 +52,4 @@ git commit -m "Describe what you changed"
 git push
 ```
 
-On `main`, `git push` goes to the `github` remote.
+On `main`, `git push` goes to the `github` remote. GitHub then runs `npm run check` again (see `.github/workflows/ci.yml`); the result appears under the **Actions** tab.
