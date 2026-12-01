@@ -24,6 +24,7 @@ The app opens on a start screen where you choose **Open chart file** or **New ch
 - Nothing is written until you press **Save** or **Ctrl+S**. The top bar shows whether there are unsaved changes.
 - **Present mode works from the keyboard:** arrows move between steps, **Enter** opens a sub-flow, **Backspace** goes up, **Space** opens or closes a step's notes (several can stay open), **L** follows a link (**Alt+Left** returns), **F** fits the chart and **Esc** goes up. In edit mode, **Ctrl+C**, **Ctrl+X** and **Ctrl+V** copy, cut and paste a step with everything under it, also into another chart opened afterwards.
 - **Import / export** can bring in another chart or start a blank one. Either disconnects the current file, so the next save asks where to put the chart.
+- A step's notes are either **Information only** (one box) or **Process model** (Inputs, Outputs, Resources and Controls), chosen in the details panel.
 - The **?** button at the top right lists the controls, and the button beside it shows the app full screen.
 - Only theme and panel visibility are kept in browser storage.
 - Saving to a file needs **Chrome or Edge** on a computer. Other browsers show a message on the start screen.

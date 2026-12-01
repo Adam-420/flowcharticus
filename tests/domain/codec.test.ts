@@ -292,3 +292,23 @@ describe('codec', () => {
     });
   });
 });
+
+describe('process model notes in a file', () => {
+  const load = (extra: object) => {
+    const raw = { title: 'T', root: { nodes: [{ id: 'a', ...extra }], edges: [] } };
+    return normalizeDocument(raw, { nextId: () => 'x' })!.root.nodes[0]!;
+  };
+
+  it('keeps them, filling in missing headings', () => {
+    const node = load({ noteStyle: 'process', process: { inputs: 'Sample', outputs: 3 } });
+    expect(node.noteStyle).toBe('process');
+    expect(node.process).toEqual({ inputs: 'Sample', outputs: '3', resources: '', controls: '' });
+  });
+
+  it('adds nothing to a step that does not use them', () => {
+    for (const extra of [{}, { noteStyle: 'other', process: 'text' }]) {
+      expect(load(extra)).not.toHaveProperty('noteStyle');
+      expect(load(extra)).not.toHaveProperty('process');
+    }
+  });
+});

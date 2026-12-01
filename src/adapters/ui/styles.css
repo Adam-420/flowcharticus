@@ -741,6 +741,26 @@ html[data-side='off'] .edge-tgl.right svg {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.process-notes {
+  margin: 6px 0 0;
+}
+.process-notes dt {
+  margin-top: 6px;
+  font-weight: 600;
+}
+.process-notes dd {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.side .seg {
+  flex: none;
+  align-self: flex-start;
+}
+.side .seg button {
+  padding: 5px 10px;
+  font-size: 13px;
+}
 .tip-x {
   position: absolute;
   top: 6px;
@@ -982,6 +1002,26 @@ html[data-side='off'] .edge-tgl.right svg {
 .node .info.on text,
 .node .lnk:hover text {
   fill: var(--accent-ink);
+}
+.info .bg {
+  fill: var(--panel);
+  stroke: var(--accent);
+  stroke-width: 1.8;
+}
+.info .glyph {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.info.process:hover .bg,
+.info.process.on .bg {
+  fill: var(--accent);
+}
+.info.process:hover .glyph,
+.info.process.on .glyph {
+  stroke: var(--accent-ink);
 }
 .lnk.bad circle {
   stroke: var(--danger);

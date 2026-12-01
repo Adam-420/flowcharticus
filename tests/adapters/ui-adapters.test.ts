@@ -523,6 +523,50 @@ describe('UI adapters integration (jsdom)', () => {
     });
   });
 
+  describe('Process model notes', () => {
+    it('switches style without losing text and shows the four headings', async () => {
+      const harness = createHarness();
+      await harness.open();
+      const { store } = harness;
+      store.setMode('edit');
+      const id = store.getCurrentLayer().layer.nodes[0]!.id;
+      const node = () => store.getCurrentLayer().layer.nodes.find((n) => n.id === id)!;
+      const badge = () => document.querySelector(`#svg .node[data-id="${id}"] .info`);
+      const choose = (style: string): void =>
+        queryRequired<HTMLButtonElement>(`#side [data-note-style="${style}"]`).click();
+
+      store.select({ kind: 'node', id });
+      setInputValue(queryRequired<HTMLTextAreaElement>('#f-note'), 'Plain text');
+      choose('process');
+      expect(document.querySelector('#f-note')).toBeNull();
+      expect(badge()).toBeNull();
+
+      setInputValue(queryRequired<HTMLTextAreaElement>('#f-inputs'), '<Sample>');
+      setInputValue(queryRequired<HTMLTextAreaElement>('#f-controls'), 'SOP 12');
+      expect(badge()!.classList.contains('process')).toBe(true);
+
+      store.toggleNote(id);
+      const card = queryRequired<HTMLElement>('#tips .tip');
+      const texts = (selector: string) =>
+        Array.from(card.querySelectorAll(selector), (el) => el.textContent);
+      expect(texts('dt')).toEqual(['Inputs', 'Outputs', 'Resources', 'Controls']);
+      expect(texts('dd')).toEqual(['<Sample>', '\u2014', '\u2014', 'SOP 12']);
+
+      choose('info');
+      expect(node().note).toBe('Plain text');
+      expect(node()).not.toHaveProperty('noteStyle');
+      expect(badge()!.classList.contains('process')).toBe(false);
+      choose('process');
+      expect(node().process!.inputs).toBe('<Sample>');
+
+      store.setMode('present');
+      store.select({ kind: 'node', id });
+      expect(queryRequired('#side .process-notes').textContent).toContain('SOP 12');
+      store.undo();
+      expect(node()).not.toHaveProperty('noteStyle');
+    });
+  });
+
   describe('Corner buttons', () => {
     it('opens help, blocks shortcuts behind it and closes it', async () => {
       const harness = createHarness();

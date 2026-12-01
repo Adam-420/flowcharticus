@@ -6,6 +6,15 @@ export type NodeTypeId = BuiltInNodeType | (string & {});
 /** Path of node IDs from the root layer to a nested layer. Empty array = root layer. */
 export type LayerPath = readonly string[];
 
+export type NoteStyle = 'info' | 'process';
+
+export interface ProcessNotes {
+  readonly inputs: string;
+  readonly outputs: string;
+  readonly resources: string;
+  readonly controls: string;
+}
+
 export interface FlowNode {
   readonly id: string;
   readonly type: NodeTypeId;
@@ -14,6 +23,9 @@ export interface FlowNode {
   readonly y: number;
   readonly who: string;
   readonly note: string;
+  /** Absent means information only, which keeps older charts unchanged. */
+  readonly noteStyle?: 'process';
+  readonly process?: ProcessNotes;
   readonly child: Layer | null;
   readonly link: LayerPath | null;
 }

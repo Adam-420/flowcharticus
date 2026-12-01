@@ -1,7 +1,9 @@
 import type { AppStore, NoteCard } from '../../application/store.js';
+import { createProcessSections } from './process-notes-view.js';
 import { findClearSpot, placeBeside, type ScreenBox } from '../../domain/card-placement.js';
 import { fitViewport, worldToScreen } from '../../domain/geometry.js';
 import { defaultNodeRegistry, type NodeTypeRegistry } from '../../domain/node-registry.js';
+import { hasNotes, noteStyleOf } from '../../domain/notes.js';
 import { findNode, isSamePath, pathKey } from '../../domain/tree.js';
 import type { FlowNode, Point, Rect, Viewport } from '../../domain/types.js';
 
@@ -33,7 +35,7 @@ function createCard(node: FlowNode): HTMLElement {
 
 function fillCard(el: HTMLElement, node: FlowNode): void {
   // Rewritten only when the text changes, so a card keeps its scroll position
-  const signature = JSON.stringify([node.label, node.who, node.note]);
+  const signature = JSON.stringify([node.label, node.who, node.note, node.noteStyle, node.process]);
   if (el.dataset.signature === signature) return;
   el.dataset.signature = signature;
   el.textContent = '';
@@ -46,7 +48,9 @@ function fillCard(el: HTMLElement, node: FlowNode): void {
   el.appendChild(closeBtn);
   el.appendChild(makeDiv('tip-h', node.label || 'Untitled'));
   if (node.who) el.appendChild(makeDiv('tip-who', node.who));
-  el.appendChild(makeDiv('tip-note', node.note));
+  el.appendChild(
+    noteStyleOf(node) === 'process' ? createProcessSections(node) : makeDiv('tip-note', node.note),
+  );
 }
 
 /** Draws the note cards for the current layer and keeps them out of each other's way. */
@@ -141,7 +145,7 @@ export class TooltipController {
     this.shown = [];
     for (const { nodeId, note } of wanted) {
       const node = findNode(layer, nodeId);
-      if (!node || node.note.trim().length === 0) continue;
+      if (!node || !hasNotes(node)) continue;
       const key = `${pathKey(state.path)}/${nodeId}`;
       const el = previous.get(key) ?? createCard(node);
       previous.delete(key);

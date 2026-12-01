@@ -1,5 +1,6 @@
 import { findDropSpot } from './geometry.js';
 import { defaultNodeRegistry, type NodeTypeRegistry } from './node-registry.js';
+import { noteStyleOf, PROCESS_FIELDS, processNotesOf, withNotes } from './notes.js';
 import {
   findEdge,
   findNode,
@@ -19,10 +20,16 @@ import type {
   Layer,
   LayerPath,
   NodeTypeId,
+  NoteStyle,
+  ProcessNotes,
   Selection,
 } from './types.js';
 
-export type NodePatch = Partial<Pick<FlowNode, 'label' | 'type' | 'who' | 'note'>>;
+export type NodePatch = Partial<Pick<FlowNode, 'label' | 'type' | 'who' | 'note'>> & {
+  readonly noteStyle?: NoteStyle;
+  /** Only the headings being changed. */
+  readonly process?: Partial<ProcessNotes>;
+};
 
 /**
  * Where a pasted step came from: copied or cut from this chart, or taken from another chart,
@@ -292,24 +299,30 @@ function executeUpdateNode(
   const nextType = patch.type !== undefined ? resolveNodeType(patch.type, registry) : node.type;
   const nextWho = patch.who !== undefined ? patch.who : node.who;
   const nextNote = patch.note !== undefined ? patch.note : node.note;
+  const nextStyle = patch.noteStyle ?? noteStyleOf(node);
+  const currentProcess = processNotesOf(node);
+  const nextProcess = { ...currentProcess, ...patch.process };
 
   if (
     nextLabel === node.label &&
     nextType === node.type &&
     nextWho === node.who &&
-    nextNote === node.note
+    nextNote === node.note &&
+    nextStyle === noteStyleOf(node) &&
+    PROCESS_FIELDS.every(({ key }) => nextProcess[key] === currentProcess[key])
   ) {
     return noChange(doc);
   }
 
   const nextDoc = updateLayerAt(doc, path, (layer) =>
-    replaceNodeInLayer(layer, {
-      ...node,
-      label: nextLabel,
-      type: nextType,
-      who: nextWho,
-      note: nextNote,
-    }),
+    replaceNodeInLayer(
+      layer,
+      withNotes(
+        { ...node, label: nextLabel, type: nextType, who: nextWho, note: nextNote },
+        nextStyle,
+        nextProcess,
+      ),
+    ),
   );
   return nextDoc ? { doc: nextDoc, changed: true } : fail(doc, 'Target layer not found');
 }

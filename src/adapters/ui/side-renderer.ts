@@ -1,8 +1,10 @@
 import type { AppStore } from '../../application/store.js';
 import { defaultNodeRegistry, type NodeTypeRegistry } from '../../domain/node-registry.js';
+import { hasNotes, noteStyleOf, PROCESS_FIELDS, processNotesOf } from '../../domain/notes.js';
 import { countDeep, findEdge, findNode, getLayerNames } from '../../domain/tree.js';
 import type { FlowNode } from '../../domain/types.js';
 import { armConfirmButton, escapeHtml } from './dom-utils.js';
+import { processNotesHtml } from './process-notes-view.js';
 
 export interface SideRendererCallbacks {
   readonly onEnterNode: (nodeId: string) => void;
@@ -54,7 +56,8 @@ export class SideRenderer {
         `<label for="f-label">Name</label><textarea id="f-label" rows="2">${escapeHtml(node.label)}</textarea>` +
         `<label for="f-type">Shape</label><select id="f-type">${typeOptions}</select>` +
         `<label for="f-who">Owner or instrument</label><input id="f-who" value="${escapeHtml(node.who)}" placeholder="e.g. Analyst, HPLC-02" autocomplete="off">` +
-        `<label for="f-note">Notes</label><textarea id="f-note" rows="4" placeholder="What happens here and why it matters">${escapeHtml(node.note)}</textarea></div>` +
+        this.renderNoteFields(node) +
+        `</div>` +
         `<div class="sec"><div class="kicker">Sub-flow</div>` +
         (subCounts
           ? `<p class="meta">${subCounts.steps} step${subCounts.steps === 1 ? '' : 's'} across ${subCounts.layers} layer${subCounts.layers === 1 ? '' : 's'} below this step.</p>` +
@@ -76,9 +79,7 @@ export class SideRenderer {
         `<div class="sec"><div class="kicker">${escapeHtml(spec.label)}</div>` +
         `<h2 class="big">${escapeHtml(node.label || 'Untitled')}</h2>` +
         (node.who ? `<p class="who-line">${escapeHtml(node.who)}</p>` : '') +
-        (node.note
-          ? `<p class="note">${escapeHtml(node.note)}</p>`
-          : `<p class="meta">No notes on this step.</p>`) +
+        (this.renderNotes(node) || `<p class="meta">No notes on this step.</p>`) +
         (node.child
           ? `<button type="button" class="btn primary" data-act="open">Open sub-flow (${node.child.nodes.length} steps)</button>`
           : '') +
@@ -101,7 +102,7 @@ export class SideRenderer {
         `<div class="sec"><div class="kicker">${parent ? 'About this layer' : 'This chart'}</div>` +
         `<h2 class="big">${escapeHtml(parent ? parent.label || 'Untitled' : state.doc.title)}</h2>` +
         (parent?.who ? `<p class="who-line">${escapeHtml(parent.who)}</p>` : '') +
-        (parent?.note ? `<p class="note">${escapeHtml(parent.note)}</p>` : '') +
+        (parent ? this.renderNotes(parent) : '') +
         `<div class="stat"><div><b>${layer.nodes.length}</b><span>steps here</span></div>` +
         `<div><b>${deepCounts.layers - 1}</b><span>layers below</span></div></div></div>`;
 
@@ -118,16 +119,50 @@ export class SideRenderer {
           `<li><b>Nest a step</b> by dragging it onto another step and releasing. It moves into that step&rsquo;s sub-flow (connections to it are removed; Undo restores them).</li>` +
           `<li><b>Copy or move a step</b>, with everything under it: select it, press Ctrl+C or Ctrl+X, go to any layer and press Ctrl+V.</li>` +
           `<li><b>Link a step</b> to any other layer from the sidebar. Its \u2197 badge then jumps there; Back (or Alt+\u2190) returns.</li>` +
-          `<li><b>Notes:</b> steps with notes show an <b>i</b> badge. Hover it to preview, click to pin (then drag the card wherever you like), click again to close. Several can be open at once.</li>` +
+          `<li><b>Notes:</b> steps with notes show an <b>i</b> badge, or a box with arrows for process model notes. Hover it to preview, click to pin (then drag the card wherever you like), click again to close. Several can be open at once.</li>` +
           `<li><b>Keys:</b> Delete removes the selection, Esc goes up a layer, Ctrl+Z undoes, [ and ] hide or show the side panels.</li></ul></div>`;
       } else {
         html +=
-          `<div class="sec"><p class="meta">Click a step for details. Hover or click the <b>i</b> badge on a step to read its notes. Click a \u2197 badge to jump to the layer it links to; Back or Alt+\u2190 returns. Click a \u25b8 badge, or double-click a step, to open the flowchart inside it. Esc goes back up.</p>` +
+          `<div class="sec"><p class="meta">Click a step for details. Hover or click a step&rsquo;s notes badge (<b>i</b>, or a box with arrows) to read its notes. Click a \u2197 badge to jump to the layer it links to; Back or Alt+\u2190 returns. Click a \u25b8 badge, or double-click a step, to open the flowchart inside it. Esc goes back up.</p>` +
           `<p class="meta"><b>Keys:</b> arrows move between steps, Enter opens a sub-flow, Backspace goes up, Space shows notes, L follows a link and F fits the chart.</p></div>`;
       }
     }
 
     this.sideEl.innerHTML = html;
+  }
+
+  private renderNotes(node: FlowNode): string {
+    if (!hasNotes(node)) return '';
+    return noteStyleOf(node) === 'process'
+      ? processNotesHtml(node)
+      : `<p class="note">${escapeHtml(node.note)}</p>`;
+  }
+
+  private renderNoteFields(node: FlowNode): string {
+    const style = noteStyleOf(node);
+    const choice = (value: string, label: string): string =>
+      `<button type="button" data-note-style="${value}" aria-pressed="${style === value}">${label}</button>`;
+    const toggle =
+      `<label id="note-style-label">Note style</label>` +
+      `<div class="seg" role="group" aria-labelledby="note-style-label">` +
+      choice('info', 'Information only') +
+      choice('process', 'Process model') +
+      `</div>`;
+
+    if (style === 'info') {
+      return (
+        toggle +
+        `<label for="f-note">Notes</label><textarea id="f-note" rows="4" placeholder="What happens here and why it matters">${escapeHtml(node.note)}</textarea>`
+      );
+    }
+    const notes = processNotesOf(node);
+    return (
+      toggle +
+      PROCESS_FIELDS.map(
+        ({ key, label }) =>
+          `<label for="f-${key}">${label}</label><textarea id="f-${key}" data-process="${key}" rows="2">${escapeHtml(notes[key])}</textarea>`,
+      ).join('')
+    );
   }
 
   private renderPasteButton(): string {
@@ -196,6 +231,17 @@ export class SideRenderer {
             { recordUndo: false },
           );
           this.store.commitTextEdit();
+        } else if (target.dataset.process) {
+          this.store.dispatch(
+            {
+              type: 'UPDATE_NODE',
+              path: state.path,
+              nodeId: state.selection.id,
+              patch: { process: { [target.dataset.process]: target.value } },
+            },
+            { recordUndo: false },
+          );
+          this.store.commitTextEdit();
         } else if (target.id === 'f-note') {
           this.store.dispatch(
             {
@@ -240,6 +286,19 @@ export class SideRenderer {
     });
 
     this.sideEl.addEventListener('click', (event) => {
+      const choice = (event.target as Element | null)?.closest<HTMLElement>('[data-note-style]');
+      const { selection, path } = this.store.getState();
+      if (choice && selection?.kind === 'node') {
+        const noteStyle = choice.dataset.noteStyle === 'process' ? 'process' : 'info';
+        this.store.dispatch({
+          type: 'UPDATE_NODE',
+          path,
+          nodeId: selection.id,
+          patch: { noteStyle },
+        });
+        return;
+      }
+
       const button = (event.target as Element | null)?.closest<HTMLElement>('[data-act]');
       if (!button?.dataset.act) return;
       const state = this.store.getState();

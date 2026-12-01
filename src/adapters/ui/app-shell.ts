@@ -12,6 +12,7 @@ import { screenToWorld } from '../../domain/geometry.js';
 import { canRedo, canUndo } from '../../domain/history.js';
 import { defaultNodeRegistry, type NodeTypeRegistry } from '../../domain/node-registry.js';
 import { nodeInDirection, startNode, type Direction } from '../../domain/spatial-navigation.js';
+import { hasNotes } from '../../domain/notes.js';
 import { findNode } from '../../domain/tree.js';
 import type { AppMode, IdGenerator, LayerPath, NodeTypeId, Point } from '../../domain/types.js';
 import { CanvasRenderer } from './canvas-renderer.js';
@@ -634,8 +635,8 @@ export class AppShell {
   }
 
   private toggleNotes(nodeId: string): void {
-    const hasNote = findNode(this.store.getCurrentLayer().layer, nodeId)?.note.trim();
-    if (hasNote || this.store.isNotePinned(nodeId)) {
+    const node = findNode(this.store.getCurrentLayer().layer, nodeId);
+    if ((node && hasNotes(node)) || this.store.isNotePinned(nodeId)) {
       this.store.toggleNote(nodeId);
     } else {
       this.store.emitToast('This step has no notes');

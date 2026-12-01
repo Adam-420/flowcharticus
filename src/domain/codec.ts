@@ -1,3 +1,4 @@
+import { EMPTY_PROCESS_NOTES, PROCESS_FIELDS, withNotes } from './notes.js';
 import { defaultNodeRegistry, type NodeTypeRegistry } from './node-registry.js';
 import type {
   FlowDocument,
@@ -7,6 +8,7 @@ import type {
   Layer,
   LayerPath,
   NodeTypeId,
+  ProcessNotes,
 } from './types.js';
 
 type SeedNodeTuple = readonly [
@@ -56,6 +58,13 @@ function normalizeLink(rawLink: unknown): LayerPath | null {
   return valid ? rawLink.slice() : null;
 }
 
+function normalizeProcessNotes(raw: unknown): ProcessNotes {
+  if (!isRecord(raw)) return EMPTY_PROCESS_NOTES;
+  const notes = { ...EMPTY_PROCESS_NOTES };
+  for (const { key } of PROCESS_FIELDS) notes[key] = toStringOrEmpty(raw[key]);
+  return notes;
+}
+
 function normalizeNode(
   rawNode: unknown,
   ids: IdGenerator,
@@ -64,7 +73,7 @@ function normalizeNode(
   if (!isRecord(rawNode) || typeof rawNode.id !== 'string') {
     return null;
   }
-  return {
+  const node: FlowNode = {
     id: rawNode.id,
     type: normalizeNodeType(rawNode.type, registry),
     label: toStringOrEmpty(rawNode.label),
@@ -75,6 +84,8 @@ function normalizeNode(
     child: rawNode.child ? normalizeLayer(rawNode.child, ids, registry) : null,
     link: normalizeLink(rawNode.link),
   };
+  const style = rawNode.noteStyle === 'process' ? 'process' : 'info';
+  return withNotes(node, style, normalizeProcessNotes(rawNode.process));
 }
 
 function normalizeEdgeId(rawId: unknown, ids: IdGenerator): string {

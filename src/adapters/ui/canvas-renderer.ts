@@ -17,9 +17,17 @@ import {
 } from '../../domain/geometry.js';
 import { defaultNodeRegistry, type NodeTypeRegistry } from '../../domain/node-registry.js';
 import { findNode, getLayerNames } from '../../domain/tree.js';
+import { hasNotes, noteStyleOf } from '../../domain/notes.js';
 import type { FlowNode, Point, Rect, Viewport } from '../../domain/types.js';
 import { escapeHtml } from './dom-utils.js';
 import type { ToastController } from './toast.js';
+
+/** A box with inputs from the left, top and bottom, and an output on the right. */
+const PROCESS_BADGE =
+  '<rect class="bg" x="-14" y="-14" width="28" height="28" rx="6"/>' +
+  '<path class="glyph" d="M-4.5 -4.5h9v9h-9z M-12 0h7 M-7.5 -2.5L-5 0l-2.5 2.5 ' +
+  'M0 -12v7 M-2.5 -7.5L0 -5l2.5 -2.5 M0 12v-7 M-2.5 7.5L0 5l2.5 2.5 ' +
+  'M4.5 0h7.5 M9.5 -2.5L12 0l-2.5 2.5"/>';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -283,10 +291,14 @@ export class CanvasRenderer {
       out += `<text class="who" text-anchor="middle" x="0" y="${height / 2 + (hasChild ? 24 : 15)}">${escapeHtml(whoText)}</text>`;
     }
 
-    if (node.note.trim().length > 0) {
+    if (hasNotes(node)) {
       const infoPos = spec.infoBadgePos(spec.size);
       const lockedHere = this.store.isNotePinned(node.id);
-      out += `<g class="info${lockedHere ? ' on' : ''}" transform="translate(${infoPos.x} ${infoPos.y})"><circle r="10"/><text text-anchor="middle" y="1">i</text></g>`;
+      const isProcess = noteStyleOf(node) === 'process';
+      const icon = isProcess
+        ? PROCESS_BADGE
+        : '<circle r="10"/><text text-anchor="middle" y="1">i</text>';
+      out += `<g class="info${isProcess ? ' process' : ''}${lockedHere ? ' on' : ''}" transform="translate(${infoPos.x} ${infoPos.y})">${icon}</g>`;
     }
 
     if (node.link !== null) {
