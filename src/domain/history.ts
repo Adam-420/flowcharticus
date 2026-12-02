@@ -1,10 +1,9 @@
 import type { FlowDocument } from './types.js';
 
-/** Immutable undo/redo snapshot stacks and pending text-edit state. */
+/** Immutable undo/redo snapshot stacks. */
 export interface HistoryState {
   readonly undoStack: readonly string[];
   readonly redoStack: readonly string[];
-  readonly pendingSnapshot: string | null;
   readonly maxEntries: number;
 }
 
@@ -31,7 +30,6 @@ export function createHistory(maxEntries = 60): HistoryState {
   return {
     undoStack: [],
     redoStack: [],
-    pendingSnapshot: null,
     maxEntries,
   };
 }
@@ -82,34 +80,6 @@ export function redoHistory(
       undoStack: appendBounded(history.undoStack, JSON.stringify(currentDoc), history.maxEntries),
       redoStack: history.redoStack.slice(0, -1),
     },
-  };
-}
-
-/** Captures the pre-edit document snapshot before a continuous text/form edit session. */
-export function beginPendingEdit(history: HistoryState, doc: FlowDocument): HistoryState {
-  return {
-    ...history,
-    pendingSnapshot: JSON.stringify(doc),
-  };
-}
-
-/** Commits a pending snapshot to undo history if the document changed, and always clears pendingSnapshot. */
-export function commitPendingEdit(history: HistoryState, currentDoc: FlowDocument): HistoryState {
-  const { pendingSnapshot } = history;
-  if (pendingSnapshot === null) {
-    return history;
-  }
-  if (pendingSnapshot === JSON.stringify(currentDoc)) {
-    return {
-      ...history,
-      pendingSnapshot: null,
-    };
-  }
-  return {
-    ...history,
-    undoStack: appendBounded(history.undoStack, pendingSnapshot, history.maxEntries),
-    redoStack: [],
-    pendingSnapshot: null,
   };
 }
 

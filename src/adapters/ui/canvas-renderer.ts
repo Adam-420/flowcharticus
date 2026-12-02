@@ -6,14 +6,13 @@ import {
   type InteractionState,
 } from '../../application/interaction.js';
 import type { MotionPreferencePort } from '../../application/ports.js';
-import type { AppStore } from '../../application/store.js';
+import type { AppStore, EditSession } from '../../application/store.js';
 import {
   boundaryPoint,
   edgeGeometry,
   ownerOffset,
   STACK_OFFSETS,
   screenToWorld,
-  snapToGrid,
   wrapText,
   zoomViewportAt,
 } from '../../domain/geometry.js';
@@ -51,7 +50,8 @@ export class CanvasRenderer {
   private readonly callbacks: CanvasCallbacks;
 
   private interaction: InteractionState = IDLE_INTERACTION;
-  private dragUndoArmed = false;
+  /** Open while a step is being dragged. */
+  private drag: EditSession | null = null;
 
   constructor(
     svgEl: SVGSVGElement,
@@ -345,7 +345,7 @@ export class CanvasRenderer {
           this.store.select(effect.selection);
           break;
         case 'beginUndoSnapshot':
-          this.dragUndoArmed = true;
+          this.drag = this.store.beginEditSession();
           break;
         case 'previewNodePosition':
           this.previewNodePosition(effect.nodeId, effect.pos);
@@ -360,43 +360,21 @@ export class CanvasRenderer {
           this.updateDropHighlight(effect.targetNodeId);
           break;
         case 'commitMove':
-          this.store.dispatch(
-            {
-              type: 'MOVE_NODE',
-              path: state.path,
-              nodeId: effect.nodeId,
-              x: effect.x,
-              y: effect.y,
-            },
-            { recordUndo: this.dragUndoArmed },
-          );
-          this.dragUndoArmed = false;
+          this.drag?.apply({
+            type: 'MOVE_NODE',
+            path: state.path,
+            nodeId: effect.nodeId,
+            x: effect.x,
+            y: effect.y,
+          });
+          this.endDrag();
           break;
-        case 'commitDropInto': {
-          const layer = this.store.getCurrentLayer().layer;
-          const movedNode = findNode(layer, effect.nodeId);
-          const targetNode = findNode(layer, effect.targetNodeId);
-          const result = this.store.dispatch(
-            {
-              type: 'DROP_NODE_INTO',
-              path: state.path,
-              nodeId: effect.nodeId,
-              targetNodeId: effect.targetNodeId,
-            },
-            { recordUndo: this.dragUndoArmed },
-          );
-          this.dragUndoArmed = false;
-          if (result.changed && movedNode && targetNode) {
-            const cut = result.removedEdgeCount ?? 0;
-            this.toast.show(
-              `Moved \u201c${movedNode.label || 'Untitled'}\u201d into \u201c${targetNode.label || 'Untitled'}\u201d` +
-                (result.createdSubflow ? ' (new sub-flow)' : '') +
-                (cut > 0 ? `; ${cut} connection${cut === 1 ? '' : 's'} removed` : ''),
-              4200,
-            );
+        case 'commitDropInto':
+          if (this.drag) {
+            this.store.dropNodeInto(effect.nodeId, effect.targetNodeId, this.drag);
           }
+          this.endDrag();
           break;
-        }
         case 'commitAddEdge':
           this.store.dispatch({
             type: 'ADD_EDGE',
@@ -406,14 +384,7 @@ export class CanvasRenderer {
           });
           break;
         case 'commitAddConnectedNode': {
-          const result = this.store.dispatch({
-            type: 'ADD_CONNECTED_NODE',
-            path: state.path,
-            fromNodeId: effect.fromNodeId,
-            nodeType: 'step',
-            x: effect.x,
-            y: effect.y,
-          });
+          const result = this.store.addConnectedNode(effect.fromNodeId, effect);
           if (result.changed) {
             this.callbacks.onNodeCreated?.();
           }
@@ -438,6 +409,11 @@ export class CanvasRenderer {
           break;
       }
     }
+  }
+
+  private endDrag(): void {
+    this.drag?.end();
+    this.drag = null;
   }
 
   private startPointerTracking(): void {
@@ -474,7 +450,7 @@ export class CanvasRenderer {
         this.getInteractionContext(),
       );
       this.interaction = next.state;
-      this.dragUndoArmed = false;
+      this.endDrag();
       this.applyEffects(next.effects);
     };
 
@@ -580,13 +556,7 @@ export class CanvasRenderer {
       const rect = this.svgEl.getBoundingClientRect();
       const view = this.store.getOrFitView(this.getViewportRect());
       const world = screenToWorld(event.clientX, event.clientY, rect.left, rect.top, view);
-      const result = this.store.dispatch({
-        type: 'ADD_NODE',
-        path: this.store.getState().path,
-        nodeType: 'step',
-        x: snapToGrid(world.x),
-        y: snapToGrid(world.y),
-      });
+      const result = this.store.addNodeAt(world);
       if (result.changed) {
         this.callbacks.onNodeCreated?.();
       }

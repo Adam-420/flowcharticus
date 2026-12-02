@@ -1,5 +1,14 @@
 import { defaultNodeRegistry, type NodeTypeRegistry } from './node-registry.js';
-import type { EdgeGeometry, FlowNode, Layer, NodeTypeId, Point, Rect, Viewport } from './types.js';
+import type {
+  EdgeGeometry,
+  FlowNode,
+  Layer,
+  NodeTypeId,
+  Point,
+  Rect,
+  Size,
+  Viewport,
+} from './types.js';
 
 /** How far each outline behind a step with a sub-flow is shifted right and down. */
 export const STACK_OFFSETS = [10, 5];
@@ -309,4 +318,20 @@ export function ownerOffset(
         Math.abs(point.x - node.x) <= textWidth / 2 + 4 && Math.abs(point.y - node.y - offset) <= 8,
     );
   return crossed(below) && !crossed(above) ? above : below;
+}
+
+/**
+ * Pans just far enough for a node cut off by the edge of the canvas to show, keeping a small
+ * margin. Returns the same view if nothing needs to move.
+ */
+export function panToShow(view: Viewport, centre: Point, size: Size, canvas: Rect): Viewport {
+  const shift = (middle: number, half: number, length: number): number => {
+    const overFar = middle + half + 16 - length;
+    const overNear = 16 - (middle - half);
+    if (overNear > 0) return overNear;
+    return overFar > 0 ? -overFar : 0;
+  };
+  const dx = shift(view.x + centre.x * view.k, (size.width / 2) * view.k, canvas.width);
+  const dy = shift(view.y + centre.y * view.k, (size.height / 2) * view.k, canvas.height);
+  return dx === 0 && dy === 0 ? view : { ...view, x: view.x + dx, y: view.y + dy };
 }

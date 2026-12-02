@@ -9,13 +9,14 @@
     "build": "tsc --noEmit && vite build && node scripts/rename-dist.mjs",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
+    "typecheck:core": "tsc -p tsconfig.core.json",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "lint": "eslint .",
-    "check": "npm run format:check && npm run lint && npm run test:coverage && npm run build"
+    "check": "npm run format:check && npm run lint && npm run typecheck:core && npm run test:coverage && npm run build"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

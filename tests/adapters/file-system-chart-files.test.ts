@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { FilePermissionError } from '../../src/application/ports.js';
 import {
   FileSystemChartFiles,
   type FileHandleLike,
@@ -82,6 +83,27 @@ describe('FileSystemChartFiles', () => {
     error = new Error('blocked');
     await expect(files.pickOpen()).rejects.toThrow('blocked');
     await expect(files.pickNew('a.json')).rejects.toThrow('blocked');
+  });
+
+  it('reports a refusal of permission in the terms of the port', async () => {
+    const refuse = async (): Promise<never> => {
+      throw Object.assign(new Error('denied'), { name: 'NotAllowedError' });
+    };
+    const { handle } = makeHandle({ getFile: refuse, createWritable: refuse });
+    const file = await new FileSystemChartFiles({
+      showSaveFilePicker: async () => handle,
+    }).pickNew('a.json');
+    await expect(file?.read()).rejects.toThrow(FilePermissionError);
+    await expect(file?.write('x')).rejects.toThrow(FilePermissionError);
+
+    const { handle: failing, stream } = makeHandle();
+    stream.close.mockImplementation(refuse);
+    const files = new FileSystemChartFiles({
+      showOpenFilePicker: refuse,
+      showSaveFilePicker: async () => failing,
+    });
+    await expect(files.pickOpen()).rejects.toThrow(FilePermissionError);
+    await expect((await files.pickNew('a.json'))?.write('x')).rejects.toThrow(FilePermissionError);
   });
 
   it('resolves null when there is nothing to pick with', async () => {

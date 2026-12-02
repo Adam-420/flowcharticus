@@ -3,7 +3,18 @@ import type { IdGenerator } from '../domain/types.js';
 
 export type { IdGenerator };
 
-/** A chart file the user has chosen. read and write reject when the file cannot be used. */
+/** The user has not allowed the chart file to be used. */
+export class FilePermissionError extends Error {
+  constructor(options?: ErrorOptions) {
+    super('Permission to use the file was not granted', options);
+    this.name = 'FilePermissionError';
+  }
+}
+
+/**
+ * A chart file the user has chosen. read and write reject when the file cannot be used, with
+ * FilePermissionError if that is for want of permission. The pickers do the same.
+ */
 export interface ChartFile {
   readonly name: string;
   read(): Promise<string>;

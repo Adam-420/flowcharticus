@@ -1,12 +1,11 @@
 import type { PreferencesPort } from '../../application/ports.js';
-import type { AppStore } from '../../application/store.js';
+import type { AppStore, EditSession } from '../../application/store.js';
 import {
   DEFAULT_LAYOUT,
   turnPositions,
   type LayoutSettings,
   type LayoutStyle,
 } from '../../domain/symmetric-layout.js';
-import type { FlowDocument } from '../../domain/types.js';
 import { requireElement } from './dom-utils.js';
 
 const SLIDERS = ['across', 'along', 'ring', 'turn'] as const;
@@ -20,8 +19,8 @@ export class SymPanelController {
   private readonly panel: HTMLElement;
   private readonly flip: HTMLInputElement;
   private settings: LayoutSettings;
-  /** The chart as this panel last left it, while it is open. */
-  private arranged: FlowDocument | null = null;
+  /** Open for as long as the panel is. */
+  private session: EditSession | null = null;
 
   constructor(
     private readonly doc: Document,
@@ -44,7 +43,8 @@ export class SymPanelController {
   setOpen(open: boolean): void {
     this.panel.hidden = !open;
     this.button.setAttribute('aria-expanded', String(open));
-    this.arranged = null;
+    this.session?.end();
+    this.session = open ? this.store.beginEditSession() : null;
     if (!open) return;
     // A layer shows its own settings; one never arranged starts from the last ones used
     this.settings =
@@ -86,17 +86,11 @@ export class SymPanelController {
   }
 
   private apply(change: Partial<LayoutSettings>): void {
-    const { mode, path, doc } = this.store.getState();
-    if (mode !== 'edit') return;
+    const { mode, path } = this.store.getState();
+    if (mode !== 'edit' || !this.session) return;
     this.settings = { ...this.settings, ...change };
     const { style, ...options } = this.settings;
-    // Only the first change adds to the history, unless the chart was altered some other way since
-    this.store.dispatch(
-      { type: 'ARRANGE_LAYER', path, style, options },
-      { recordUndo: doc !== this.arranged },
-    );
-    const next = this.store.getState().doc;
-    if (next !== doc) this.arranged = next;
+    this.session.apply({ type: 'ARRANGE_LAYER', path, style, options });
     this.sync();
   }
 

@@ -1,4 +1,5 @@
-import type { AppStore } from '../../application/store.js';
+import type { AppStore, EditSession } from '../../application/store.js';
+import type { DocumentCommand, NodePatch } from '../../domain/commands.js';
 import { defaultNodeRegistry, type NodeTypeRegistry } from '../../domain/node-registry.js';
 import { hasNotes, noteStyleOf, PROCESS_FIELDS, processNotesOf } from '../../domain/notes.js';
 import { countDeep, findEdge, findNode, getLayerNames } from '../../domain/tree.js';
@@ -18,6 +19,8 @@ export class SideRenderer {
   private readonly store: AppStore;
   private readonly registry: NodeTypeRegistry;
   private readonly callbacks: SideRendererCallbacks;
+  /** Open while a field has focus, so that Undo reverses all that was typed into it. */
+  private session: EditSession | null = null;
 
   constructor(
     sideEl: HTMLElement,
@@ -190,16 +193,36 @@ export class SideRenderer {
     );
   }
 
+  /** The change a step's text field stands for. */
+  private patchFrom(field: HTMLInputElement | HTMLTextAreaElement): NodePatch | null {
+    if (field.id === 'f-label') return { label: field.value };
+    if (field.id === 'f-who') return { who: field.value };
+    if (field.dataset.process) return { process: { [field.dataset.process]: field.value } };
+    if (field.id === 'f-note') return { note: field.value };
+    return null;
+  }
+
+  private endSession(): void {
+    this.session?.end();
+    this.session = null;
+  }
+
+  private applyEdit(command: DocumentCommand): void {
+    this.session ??= this.store.beginEditSession();
+    this.session.apply(command);
+  }
+
   private bindEvents(): void {
     this.sideEl.addEventListener('focusin', (event) => {
       if ((event.target as Element | null)?.matches('input,textarea,select')) {
-        this.store.beginTextEdit();
+        this.endSession();
+        this.session = this.store.beginEditSession();
       }
     });
 
     this.sideEl.addEventListener('focusout', (event) => {
       if ((event.target as Element | null)?.matches('input,textarea,select')) {
-        this.store.commitTextEdit();
+        this.endSession();
       }
     });
 
@@ -209,62 +232,22 @@ export class SideRenderer {
       const state = this.store.getState();
 
       if (state.selection?.kind === 'node') {
-        if (target.id === 'f-label') {
-          this.store.dispatch(
-            {
-              type: 'UPDATE_NODE',
-              path: state.path,
-              nodeId: state.selection.id,
-              patch: { label: target.value },
-            },
-            { recordUndo: false },
-          );
-          this.store.commitTextEdit();
-        } else if (target.id === 'f-who') {
-          this.store.dispatch(
-            {
-              type: 'UPDATE_NODE',
-              path: state.path,
-              nodeId: state.selection.id,
-              patch: { who: target.value },
-            },
-            { recordUndo: false },
-          );
-          this.store.commitTextEdit();
-        } else if (target.dataset.process) {
-          this.store.dispatch(
-            {
-              type: 'UPDATE_NODE',
-              path: state.path,
-              nodeId: state.selection.id,
-              patch: { process: { [target.dataset.process]: target.value } },
-            },
-            { recordUndo: false },
-          );
-          this.store.commitTextEdit();
-        } else if (target.id === 'f-note') {
-          this.store.dispatch(
-            {
-              type: 'UPDATE_NODE',
-              path: state.path,
-              nodeId: state.selection.id,
-              patch: { note: target.value },
-            },
-            { recordUndo: false },
-          );
-          this.store.commitTextEdit();
+        const patch = this.patchFrom(target);
+        if (patch) {
+          this.applyEdit({
+            type: 'UPDATE_NODE',
+            path: state.path,
+            nodeId: state.selection.id,
+            patch,
+          });
         }
       } else if (state.selection?.kind === 'edge' && target.id === 'e-label') {
-        this.store.dispatch(
-          {
-            type: 'UPDATE_EDGE',
-            path: state.path,
-            edgeId: state.selection.id,
-            label: target.value,
-          },
-          { recordUndo: false },
-        );
-        this.store.commitTextEdit();
+        this.applyEdit({
+          type: 'UPDATE_EDGE',
+          path: state.path,
+          edgeId: state.selection.id,
+          label: target.value,
+        });
       }
     });
 
@@ -273,16 +256,12 @@ export class SideRenderer {
       if (!target || target.id !== 'f-type') return;
       const state = this.store.getState();
       if (state.selection?.kind !== 'node') return;
-      this.store.dispatch(
-        {
-          type: 'UPDATE_NODE',
-          path: state.path,
-          nodeId: state.selection.id,
-          patch: { type: target.value },
-        },
-        { recordUndo: false },
-      );
-      this.store.commitTextEdit();
+      this.applyEdit({
+        type: 'UPDATE_NODE',
+        path: state.path,
+        nodeId: state.selection.id,
+        patch: { type: target.value },
+      });
     });
 
     this.sideEl.addEventListener('click', (event) => {

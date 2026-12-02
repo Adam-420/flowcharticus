@@ -194,5 +194,8 @@ export function createDefaultNodeRegistry(): NodeTypeRegistry {
   return registry;
 }
 
+/** The kind of step created when the user has not chosen one. */
+export const DEFAULT_NODE_TYPE = 'step';
+
 /** Shared default registry containing term, step, dec, and data node specs. */
 export const defaultNodeRegistry: NodeTypeRegistry = createDefaultNodeRegistry();

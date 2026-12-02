@@ -6,16 +6,15 @@ import type {
 } from '../../application/ports.js';
 import { THEMES, type ThemePreference } from '../../application/ports.js';
 import type { AppStore, StoreChangeTopic } from '../../application/store.js';
-import { screenToWorld } from '../../domain/geometry.js';
+import { panToShow, screenToWorld } from '../../domain/geometry.js';
 import { canRedo, canUndo } from '../../domain/history.js';
 import { defaultNodeRegistry, type NodeTypeRegistry } from '../../domain/node-registry.js';
 import { nodeInDirection, startNode, type Direction } from '../../domain/spatial-navigation.js';
-import { hasNotes } from '../../domain/notes.js';
 import { findNode } from '../../domain/tree.js';
 import type { AppMode, IdGenerator, LayerPath, NodeTypeId, Point } from '../../domain/types.js';
 import { CanvasRenderer } from './canvas-renderer.js';
 import { CrumbsRenderer } from './crumbs-renderer.js';
-import { BrowserDialogAdapter, LayerPickerController, confirmDiscard } from './dialog-adapter.js';
+import { BrowserDialogAdapter, LayerPickerController } from './dialog-adapter.js';
 import { escapeHtml, requireElement } from './dom-utils.js';
 import { HelpDialogController } from './help-dialog.js';
 import { OutlineRenderer } from './outline-renderer.js';
@@ -70,7 +69,6 @@ export class AppShell {
   private readonly editModeBtn: HTMLButtonElement;
   private readonly presentModeBtn: HTMLButtonElement;
   private readonly themeSelect: HTMLSelectElement;
-  private lastPath: LayerPath = [];
 
   constructor(deps: AppShellDeps) {
     this.doc = deps.doc;
@@ -151,11 +149,7 @@ export class AppShell {
       this.registry,
     );
 
-    this.startScreen = new StartScreenController(this.doc, this.store, (created) => {
-      // A new blank chart is for editing; an existing one opens ready to present
-      this.store.setMode(created ? 'edit' : 'present');
-      this.fitNextFrame();
-    });
+    this.startScreen = new StartScreenController(this.doc, this.store, () => this.fitNextFrame());
 
     this.slider = new PanelSlider(this.doc.documentElement, deps.clock);
     this.help = new HelpDialogController(this.doc);
@@ -255,32 +249,6 @@ export class AppShell {
         this.canvas.syncPinnedBadge();
       }
     });
-    // Registered second, so the screen is up to date before the highlight is placed
-    this.store.subscribe((topics) => {
-      if (topics.has('mode') || topics.has('navigation') || topics.has('doc')) {
-        this.ensureActiveNode();
-      }
-    });
-  }
-
-  /**
-   * Present mode always has an active step for the keyboard to start from. After going up,
-   * that is the step whose sub-flow was just left.
-   */
-  private ensureActiveNode(): void {
-    const state = this.store.getState();
-    const previous = this.lastPath;
-    this.lastPath = state.path;
-    if (state.mode !== 'present') return;
-
-    const { layer } = this.store.getCurrentLayer();
-    const wentUp =
-      previous.length > state.path.length && state.path.every((id, i) => previous[i] === id);
-    const cameFrom = wentUp ? findNode(layer, previous[state.path.length]!) : undefined;
-    const selected =
-      state.selection?.kind === 'node' ? findNode(layer, state.selection.id) : undefined;
-    const next = cameFrom ?? (selected ? undefined : startNode(layer));
-    if (next) this.store.select({ kind: 'node', id: next.id });
   }
 
   private isTypingInSide(): boolean {
@@ -328,14 +296,7 @@ export class AppShell {
 
   private addNodeAtCenter(nodeType: NodeTypeId): void {
     if (this.store.getState().mode !== 'edit') return;
-    const spot = this.store.findNonOverlappingSpot(this.viewCentre());
-    const result = this.store.dispatch({
-      type: 'ADD_NODE',
-      path: this.store.getState().path,
-      nodeType,
-      x: spot.x,
-      y: spot.y,
-    });
+    const result = this.store.addNodeNear(nodeType, this.viewCentre());
     if (result.changed) {
       this.focusLabelField();
     }
@@ -597,7 +558,7 @@ export class AppShell {
       if (!this.store.followLink(selectedId)) this.store.emitToast('This step has no link');
     } else if (event.key === ' ' && selectedId && !onButton) {
       event.preventDefault();
-      this.toggleNotes(selectedId);
+      this.store.requestNote(selectedId);
     } else {
       return false;
     }
@@ -614,17 +575,8 @@ export class AppShell {
     this.keepNodeInView(next.id);
   }
 
-  private toggleNotes(nodeId: string): void {
-    const node = findNode(this.store.getCurrentLayer().layer, nodeId);
-    if ((node && hasNotes(node)) || this.store.isNotePinned(nodeId)) {
-      this.store.toggleNote(nodeId);
-    } else {
-      this.store.emitToast('This step has no notes');
-    }
-  }
-
   private async openAnother(): Promise<void> {
-    if (!(await confirmDiscard(this.store, this.dialog))) return;
+    if (!(await this.store.confirmDiscard(this.dialog))) return;
     const result = await this.store.openFile();
     if (result.status === 'ok') {
       this.fitNextFrame();
@@ -634,11 +586,9 @@ export class AppShell {
   }
 
   private async createAnother(): Promise<void> {
-    if (!(await confirmDiscard(this.store, this.dialog))) return;
+    if (!(await this.store.confirmDiscard(this.dialog))) return;
     const result = await this.store.createFile();
     if (result.status === 'ok') {
-      // A blank chart is for editing, as it is from the start screen
-      this.store.setMode('edit');
       this.fitNextFrame();
     } else if (result.status === 'failed') {
       this.store.emitToast(result.error, 9000);
@@ -745,17 +695,9 @@ export class AppShell {
     const rect = this.canvas.getViewportRect();
     if (!node || rect.width <= 0) return;
     const view = this.store.getOrFitView(rect);
-    const { size } = this.registry.get(node.type);
-    const shift = (centre: number, half: number, length: number): number => {
-      const overFar = centre + half + 16 - length;
-      const overNear = 16 - (centre - half);
-      if (overNear > 0) return overNear;
-      return overFar > 0 ? -overFar : 0;
-    };
-    const dx = shift(view.x + node.x * view.k, (size.width / 2) * view.k, rect.width);
-    const dy = shift(view.y + node.y * view.k, (size.height / 2) * view.k, rect.height);
-    if (dx !== 0 || dy !== 0) {
-      this.store.setView({ ...view, x: view.x + dx, y: view.y + dy });
+    const next = panToShow(view, node, this.registry.get(node.type).size, rect);
+    if (next !== view) {
+      this.store.setView(next);
     } else {
       this.canvas.applyView();
     }

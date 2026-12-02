@@ -13,7 +13,7 @@ npm test               # Run the unit & UI integration tests
 npm run test:coverage  # Run tests with v8 coverage report
 npm run lint           # Check the code for common mistakes
 npm run format         # Tidy the formatting of all files
-npm run check          # Everything GitHub checks: format, lint, tests, build
+npm run check          # Everything GitHub checks: format, lint, core typecheck, tests, build
 npm run build          # Typecheck + build standalone dist/FlowCharticus.html
 ```
 
@@ -32,7 +32,7 @@ The app opens on a start screen where you choose **Open chart file** or **New ch
 
 ## Architecture
 
-Flow~Charticus v5 follows a strict **Hexagonal Architecture (Ports & Adapters)** with zero runtime framework dependencies:
+Flow~Charticus v5 follows a **Hexagonal Architecture (Ports & Adapters)** with zero runtime framework dependencies. The domain and application layers cannot import adapters or use browser APIs, which lint and a separate typecheck enforce:
 
 - `src/domain/` — Pure TypeScript domain core (node type registry, geometry, recursive tree transforms, document codec, immutable commands, undo/redo history). Zero browser or DOM imports.
 - `src/application/` — Ports (interfaces), reactive `AppStore`, and pure pointer interaction finite-state machine (`InteractionFSM`).

@@ -519,8 +519,65 @@ describe('UI adapters integration (jsdom)', () => {
       store.setMode('present');
       store.select({ kind: 'node', id });
       expect(queryRequired('#side .process-notes').textContent).toContain('SOP 12');
+      // Presenting never changes the chart, so Undo waits for edit mode
+      pressKey('z', { ctrlKey: true });
+      expect(node().noteStyle).toBe('process');
+      store.setMode('edit');
       store.undo();
       expect(node()).not.toHaveProperty('noteStyle');
+    });
+  });
+
+  describe('Undo steps from the details panel and the canvas', () => {
+    it('makes one step of everything typed while a field has focus', async () => {
+      const { open, store } = createHarness();
+      await open();
+      store.setMode('edit');
+      const id = store.getCurrentLayer().layer.nodes[0]!.id;
+      store.select({ kind: 'node', id });
+      const steps = () => store.getState().history.undoStack.length;
+      const typeInto = (values: string[]) => {
+        const field = queryRequired<HTMLTextAreaElement>('#f-label');
+        field.focus();
+        field.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+        for (const value of values) setInputValue(field, value);
+        field.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+      };
+
+      typeInto([]);
+      expect(steps()).toBe(0);
+      typeInto(['A', 'Ab']);
+      expect(steps()).toBe(1);
+      typeInto(['Abc', 'Abcd']);
+      expect(steps()).toBe(2);
+      store.undo();
+      expect(store.getCurrentLayer().layer.nodes[0]!.label).toBe('Ab');
+    });
+
+    it('makes one step of a drag', async () => {
+      const { open, store } = createHarness();
+      await open();
+      store.setMode('edit');
+      const before = store.getState().doc;
+      const node = store.getCurrentLayer().layer.nodes[0]!;
+      const view = store.getOrFitView({ width: 800, height: 600 });
+      const at = { clientX: view.x + node.x * view.k, clientY: view.y + node.y * view.k };
+
+      queryRequired(`#svg .node[data-id="${node.id}"]`).dispatchEvent(
+        createPointerEvent('pointerdown', at),
+      );
+      for (const dy of [-60, -120]) {
+        window.dispatchEvent(
+          createPointerEvent('pointermove', { clientX: at.clientX, clientY: at.clientY + dy }),
+        );
+      }
+      window.dispatchEvent(
+        createPointerEvent('pointerup', { clientX: at.clientX, clientY: at.clientY - 120 }),
+      );
+
+      expect(store.getState().history.undoStack).toHaveLength(1);
+      store.undo();
+      expect(store.getState().doc).toEqual(before);
     });
   });
 
@@ -1248,6 +1305,7 @@ describe('UI adapters integration (jsdom)', () => {
       const { open, file, store } = createHarness();
       const rename = (title: string) => store.dispatch({ type: 'SET_TITLE', title });
       await open();
+      store.setMode('edit');
       expect(closeTabIsBlocked()).toBe(false);
 
       rename('Typed title');
@@ -1276,6 +1334,7 @@ describe('UI adapters integration (jsdom)', () => {
     it('saves a copy with Save as or Alt+Shift+S', async () => {
       const { open, file, files, store } = createHarness();
       await open();
+      store.setMode('edit');
       store.dispatch({ type: 'SET_TITLE', title: 'Copied title' });
 
       const first = new InMemoryChartFile('first-copy.json');
@@ -1307,6 +1366,7 @@ describe('UI adapters integration (jsdom)', () => {
     it('creates a new chart with New, asking before unsaved changes are lost', async () => {
       const { open, files, store } = createHarness();
       await open();
+      store.setMode('edit');
       store.dispatch({ type: 'SET_TITLE', title: 'Unsaved title' });
       files.nextNew = new InMemoryChartFile('blank.json');
       const newBtn = queryRequired<HTMLButtonElement>('#new-file');
@@ -1337,6 +1397,7 @@ describe('UI adapters integration (jsdom)', () => {
     it('asks before opening another file over unsaved changes', async () => {
       const { open, store, files } = createHarness();
       await open();
+      store.setMode('edit');
       store.dispatch({ type: 'SET_TITLE', title: 'Unsaved title' });
 
       const other = createSeedDocument(new SequenceIdGenerator());

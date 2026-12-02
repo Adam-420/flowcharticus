@@ -3,15 +3,19 @@ import { executeCommand, type CommandResult, type DocumentCommand } from '../dom
 import { sanitizeFileName } from '../domain/file-name.js';
 import { findClearSpot, fitViewport, snapToGrid } from '../domain/geometry.js';
 import {
-  beginPendingEdit,
-  commitPendingEdit,
   createHistory,
   pushSnapshot,
   redoHistory,
   undoHistory,
   type HistoryState,
 } from '../domain/history.js';
-import { defaultNodeRegistry, type NodeTypeRegistry } from '../domain/node-registry.js';
+import {
+  DEFAULT_NODE_TYPE,
+  defaultNodeRegistry,
+  type NodeTypeRegistry,
+} from '../domain/node-registry.js';
+import { hasNotes } from '../domain/notes.js';
+import { nextActiveStep } from '../domain/spatial-navigation.js';
 import {
   findEdge,
   findNode,
@@ -28,15 +32,22 @@ import type {
   IdGenerator,
   LayerContext,
   LayerPath,
+  NodeTypeId,
   Point,
   Rect,
   Selection,
   Viewport,
 } from '../domain/types.js';
-import type { ChartFile, ChartFilePort } from './ports.js';
+import {
+  FilePermissionError,
+  type ChartFile,
+  type ChartFilePort,
+  type DialogPort,
+} from './ports.js';
 
 const DEFAULT_TOAST_DURATION_MS = 3200;
 const SAVE_ERROR_DURATION_MS = 9000;
+const DROP_TOAST_DURATION_MS = 4200;
 const MAX_NAV_BACK = 50;
 const OVERLAP_GUARD_PX = 40;
 const MAX_SPIRAL_STEPS = 40;
@@ -108,9 +119,14 @@ export interface AppStoreOptions {
   readonly initialDoc?: FlowDocument;
 }
 
-/** Options controlling undo history and persistence behavior during dispatch. */
-export interface DispatchOptions {
-  readonly recordUndo?: boolean;
+/**
+ * A run of related changes that Undo reverses together. If the chart is altered some other way
+ * in the middle, the next change starts a new undo step.
+ */
+export interface EditSession {
+  apply(command: DocumentCommand): CommandResult;
+  /** Closes the session. Anything applied afterwards is an undo step of its own. */
+  end(): void;
 }
 
 /** Outcome of an action that involves choosing, reading or writing a chart file. */
@@ -124,7 +140,7 @@ export interface FileState {
 }
 
 function failed(prefix: string, error: unknown): FileResult {
-  if (error instanceof Error && error.name === 'NotAllowedError') {
+  if (error instanceof FilePermissionError) {
     return { status: 'failed', error: `${prefix}: permission to use the file was not granted.` };
   }
   const detail = error instanceof Error ? error.message : 'unknown error';
@@ -163,6 +179,8 @@ export class AppStore {
   /** Kept when another chart is opened, so steps can be carried between charts. */
   private clipboard: ClipboardEntry | null = null;
   private history: HistoryState = createHistory();
+  /** The path when the active step was last considered. */
+  private activeStepPath: LayerPath = [];
 
   private file: ChartFile | null = null;
   /** Serialized chart as last read from or written to the file. */
@@ -201,7 +219,23 @@ export class AppStore {
     return { name: this.file?.name ?? null, unsaved };
   }
 
-  /** Lets the user pick a chart file and connects to it. The current chart is kept on failure. */
+  /** Resolves true when there is nothing unsaved to lose, or the user agrees to lose it. */
+  async confirmDiscard(dialog: DialogPort): Promise<boolean> {
+    if (!this.getFileState().unsaved) {
+      return true;
+    }
+    return dialog.confirm({
+      title: 'Discard unsaved changes?',
+      message: 'Your latest changes have not been saved and will be lost.',
+      confirmLabel: 'Discard',
+      danger: true,
+    });
+  }
+
+  /**
+   * Lets the user pick a chart file and connects to it. The current chart is kept on failure.
+   * The first chart opens ready to present; later ones keep the mode in use.
+   */
   async openFile(): Promise<FileResult> {
     return this.whilePicking(async () => {
       const file = await this.files.pickOpen();
@@ -219,12 +253,17 @@ export class AppStore {
         return { status: 'failed', error };
       }
 
+      const first = !this.chartLoaded;
       this.connect(file, doc);
+      if (first) this.setMode('present');
       return { status: 'ok' };
     }, 'Could not open the file');
   }
 
-  /** Lets the user choose where to create a blank chart, writes it and connects to it. */
+  /**
+   * Lets the user choose where to create a blank chart, writes it and connects to it. A blank
+   * chart is for editing.
+   */
   async createFile(): Promise<FileResult> {
     return this.whilePicking(async () => {
       const doc = createBlankDocument(this.ids);
@@ -233,6 +272,7 @@ export class AppStore {
 
       await file.write(serializeDocument(doc, 2));
       this.connect(file, doc);
+      this.setMode('edit');
       return { status: 'ok' };
     }, 'Could not create the file');
   }
@@ -324,9 +364,36 @@ export class AppStore {
     this.notify(['view']);
   }
 
-  /** Executes a DocumentCommand, updates derived state, records undo history, and persists changes. */
-  dispatch(command: DocumentCommand, options: DispatchOptions = {}): CommandResult {
-    const recordUndo = options.recordUndo ?? true;
+  /**
+   * Executes a DocumentCommand as an undo step of its own and updates derived state. The chart
+   * cannot be changed in present mode.
+   */
+  dispatch(command: DocumentCommand): CommandResult {
+    return this.execute(command, true);
+  }
+
+  /** Starts a run of changes that share one undo step. */
+  beginEditSession(): EditSession {
+    // The chart as this session last left it
+    let left: FlowDocument | null = null;
+    let ended = false;
+    return {
+      apply: (command) => {
+        const before = this.doc;
+        const result = this.execute(command, ended || before !== left);
+        if (this.doc !== before) left = this.doc;
+        return result;
+      },
+      end: () => {
+        ended = true;
+      },
+    };
+  }
+
+  private execute(command: DocumentCommand, recordUndo: boolean): CommandResult {
+    if (this.mode !== 'edit') {
+      return { doc: this.doc, changed: false };
+    }
 
     const prevDoc = this.doc;
     const result = executeCommand(prevDoc, command, this.ids, this.registry);
@@ -347,6 +414,62 @@ export class AppStore {
     this.applyPostCommandConsistency(command, result, topics);
     this.notify(topics);
 
+    return result;
+  }
+
+  /** Adds a step of the chosen type as near to centre as there is a free spot. */
+  addNodeNear(nodeType: NodeTypeId, centre: Point): CommandResult {
+    const { x, y } = this.findNonOverlappingSpot(centre);
+    return this.dispatch({ type: 'ADD_NODE', path: this.path, nodeType, x, y });
+  }
+
+  /** Adds a step of the default type at a point, snapped to the grid. */
+  addNodeAt(point: Point): CommandResult {
+    return this.dispatch({
+      type: 'ADD_NODE',
+      path: this.path,
+      nodeType: DEFAULT_NODE_TYPE,
+      x: snapToGrid(point.x),
+      y: snapToGrid(point.y),
+    });
+  }
+
+  /** Adds a step of the default type, connected from an existing one. */
+  addConnectedNode(fromNodeId: string, point: Point): CommandResult {
+    return this.dispatch({
+      type: 'ADD_CONNECTED_NODE',
+      path: this.path,
+      fromNodeId,
+      nodeType: DEFAULT_NODE_TYPE,
+      x: point.x,
+      y: point.y,
+    });
+  }
+
+  /** Moves a step into another's sub-flow and tells the user what happened. */
+  dropNodeInto(
+    nodeId: string,
+    targetNodeId: string,
+    session: EditSession = this.beginEditSession(),
+  ): CommandResult {
+    const { layer } = this.getCurrentLayer();
+    const moved = findNode(layer, nodeId);
+    const target = findNode(layer, targetNodeId);
+    const result = session.apply({
+      type: 'DROP_NODE_INTO',
+      path: this.path,
+      nodeId,
+      targetNodeId,
+    });
+    if (result.changed && moved && target) {
+      const cut = result.removedEdgeCount ?? 0;
+      this.emitToast(
+        `Moved \u201c${moved.label || 'Untitled'}\u201d into \u201c${target.label || 'Untitled'}\u201d` +
+          (result.createdSubflow ? ' (new sub-flow)' : '') +
+          (cut > 0 ? `; ${cut} connection${cut === 1 ? '' : 's'} removed` : ''),
+        DROP_TOAST_DURATION_MS,
+      );
+    }
     return result;
   }
 
@@ -411,18 +534,9 @@ export class AppStore {
     return node;
   }
 
-  /** Captures a pending undo snapshot before a continuous text-editing session. */
-  beginTextEdit(): void {
-    this.history = beginPendingEdit(this.history, this.doc);
-  }
-
-  /** Ends a text-editing session, adding any pending snapshot to undo history. */
-  commitTextEdit(): void {
-    this.history = commitPendingEdit(this.history, this.doc);
-  }
-
   /** Reverts to the previous undo snapshot if available, returning true when applied. */
   undo(): boolean {
+    if (this.mode !== 'edit') return false;
     const prevSignature = layerSignature(this.doc);
     const transition = undoHistory(this.history, this.doc);
     if (transition === null) {
@@ -434,6 +548,7 @@ export class AppStore {
 
   /** Re-applies the next redo snapshot if available, returning true when applied. */
   redo(): boolean {
+    if (this.mode !== 'edit') return false;
     const prevSignature = layerSignature(this.doc);
     const transition = redoHistory(this.history, this.doc);
     if (transition === null) {
@@ -610,6 +725,16 @@ export class AppStore {
     this.notes = remaining;
     this.preview = null;
     this.notify(['tooltip']);
+  }
+
+  /** Pins or closes a step's note, saying so if there is none to show. */
+  requestNote(nodeId: string): void {
+    const node = findNode(this.getCurrentLayer().layer, nodeId);
+    if ((node && hasNotes(node)) || this.isNotePinned(nodeId)) {
+      this.toggleNote(nodeId);
+    } else {
+      this.emitToast('This step has no notes');
+    }
   }
 
   /** Shows or, with null, ends the hover preview. */
@@ -814,6 +939,8 @@ export class AppStore {
     this.chartLoaded = true;
     this.doc = doc;
     this.path = [];
+    // A new chart is not "going up" out of wherever the last one was
+    this.activeStepPath = [];
     this.selection = null;
     this.views = {};
     this.navBack = [];
@@ -883,5 +1010,18 @@ export class AppStore {
     for (const listener of this.subscribers) {
       listener(topicSet);
     }
+    // After the listeners, so the screen is up to date before the highlight is placed
+    if (topicSet.has('mode') || topicSet.has('navigation') || topicSet.has('doc')) {
+      this.ensureActiveStep();
+    }
+  }
+
+  private ensureActiveStep(): void {
+    const previous = this.activeStepPath;
+    this.activeStepPath = this.path;
+    if (this.mode !== 'present') return;
+    const { layer } = this.getCurrentLayer();
+    const next = nextActiveStep(layer, previous, this.path, this.selection);
+    if (next) this.select({ kind: 'node', id: next.id });
   }
 }

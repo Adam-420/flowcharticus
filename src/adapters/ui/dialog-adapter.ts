@@ -146,19 +146,6 @@ export class BrowserDialogAdapter implements DialogPort {
   }
 }
 
-/** Resolves true when there is nothing unsaved to lose, or the user agrees to lose it. */
-export async function confirmDiscard(store: AppStore, dialog: DialogPort): Promise<boolean> {
-  if (!store.getFileState().unsaved) {
-    return true;
-  }
-  return dialog.confirm({
-    title: 'Discard unsaved changes?',
-    message: 'Your latest changes have not been saved and will be lost.',
-    confirmLabel: 'Discard',
-    danger: true,
-  });
-}
-
 export class LayerPickerController {
   private readonly overlay: HTMLElement;
   private readonly listEl: HTMLElement;

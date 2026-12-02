@@ -9,7 +9,7 @@ export class StartScreenController {
   private readonly doc: Document;
   private readonly store: AppStore;
 
-  constructor(doc: Document, store: AppStore, onReady: (created: boolean) => void) {
+  constructor(doc: Document, store: AppStore, onReady: () => void) {
     this.doc = doc;
     this.store = store;
     this.overlay = requireElement<HTMLElement>(doc, 'start');
@@ -18,18 +18,18 @@ export class StartScreenController {
     const newBtn = requireElement<HTMLButtonElement>(doc, 'start-new');
     this.buttons = [openBtn, newBtn];
 
-    const run = async (action: () => Promise<FileResult>, created: boolean) => {
+    const run = async (action: () => Promise<FileResult>) => {
       this.errEl.textContent = '';
       const result = await action();
       if (result.status === 'ok') {
         this.setOpen(false);
-        onReady(created);
+        onReady();
       } else if (result.status === 'failed') {
         this.errEl.textContent = result.error;
       }
     };
-    openBtn.addEventListener('click', () => void run(() => store.openFile(), false));
-    newBtn.addEventListener('click', () => void run(() => store.createFile(), true));
+    openBtn.addEventListener('click', () => void run(() => store.openFile()));
+    newBtn.addEventListener('click', () => void run(() => store.createFile()));
   }
 
   isOpen(): boolean {

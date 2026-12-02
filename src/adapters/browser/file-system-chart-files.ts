@@ -1,4 +1,8 @@
-import type { ChartFile, ChartFilePort } from '../../application/ports.js';
+import {
+  FilePermissionError,
+  type ChartFile,
+  type ChartFilePort,
+} from '../../application/ports.js';
 
 // The File System Access API is only in Chromium browsers and is not in TypeScript's DOM library
 interface WritableStreamLike {
@@ -28,6 +32,13 @@ function isCancel(error: unknown): boolean {
   return error instanceof Error && error.name === 'AbortError';
 }
 
+/** Puts the browser's refusal of permission into the port's own terms. */
+function translate(error: unknown): unknown {
+  return error instanceof Error && error.name === 'NotAllowedError'
+    ? new FilePermissionError({ cause: error })
+    : error;
+}
+
 class HandleChartFile implements ChartFile {
   constructor(private readonly handle: FileHandleLike) {}
 
@@ -36,18 +47,24 @@ class HandleChartFile implements ChartFile {
   }
 
   async read(): Promise<string> {
-    return (await this.handle.getFile()).text();
+    try {
+      return await (await this.handle.getFile()).text();
+    } catch (error) {
+      throw translate(error);
+    }
   }
 
   /** Replaces the file contents. The browser only swaps the new file in once close() succeeds. */
   async write(content: string): Promise<void> {
-    const stream = await this.handle.createWritable();
+    const stream = await this.handle.createWritable().catch((error: unknown) => {
+      throw translate(error);
+    });
     try {
       await stream.write(content);
       await stream.close();
     } catch (error) {
       await stream.abort?.().catch(() => undefined);
-      throw error;
+      throw translate(error);
     }
   }
 }
@@ -69,7 +86,7 @@ export class FileSystemChartFiles implements ChartFilePort {
       [handle] = (await this.host.showOpenFilePicker?.(PICKER_OPTIONS)) ?? [];
     } catch (error) {
       if (isCancel(error)) return null;
-      throw error;
+      throw translate(error);
     }
     if (!handle) return null;
 
@@ -88,7 +105,7 @@ export class FileSystemChartFiles implements ChartFilePort {
       return handle ? new HandleChartFile(handle) : null;
     } catch (error) {
       if (isCancel(error)) return null;
-      throw error;
+      throw translate(error);
     }
   }
 }

@@ -1,4 +1,5 @@
-import type { FlowNode, Layer, Point } from './types.js';
+import { findNode } from './tree.js';
+import type { FlowNode, Layer, LayerPath, Point, Selection } from './types.js';
 
 export type Direction = 'up' | 'down' | 'left' | 'right';
 
@@ -52,4 +53,21 @@ export function nodeInDirection(
     }
   }
   return best;
+}
+
+/**
+ * Present mode always has an active step for the keyboard to start from. Returns the step to
+ * make active, or undefined to leave the selection alone. After going up, that is the step
+ * whose sub-flow was just left.
+ */
+export function nextActiveStep(
+  layer: Layer,
+  previousPath: LayerPath,
+  path: LayerPath,
+  selection: Selection,
+): FlowNode | undefined {
+  const wentUp = previousPath.length > path.length && path.every((id, i) => previousPath[i] === id);
+  const cameFrom = wentUp ? findNode(layer, previousPath[path.length]!) : undefined;
+  const selected = selection?.kind === 'node' ? findNode(layer, selection.id) : undefined;
+  return cameFrom ?? (selected ? undefined : startNode(layer));
 }

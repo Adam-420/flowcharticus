@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { IdGenerator } from '../../src/application/ports.js';
+import {
+  FilePermissionError,
+  type ConfirmDialogOptions,
+  type DialogPort,
+  type IdGenerator,
+} from '../../src/application/ports.js';
 import {
   InMemoryChartFile,
   InMemoryChartFiles,
@@ -178,7 +183,7 @@ describe('AppStore', () => {
     expect(store.getState().navBack).toEqual([]);
   });
 
-  it('coalesces continuous text edits with beginTextEdit and commitTextEdit', () => {
+  it('makes one undo step of the changes in an edit session', () => {
     const doc = makeDoc([makeNode('n1', { label: 'Initial' })]);
     const store = new AppStore({
       files: new InMemoryChartFiles(),
@@ -186,14 +191,11 @@ describe('AppStore', () => {
       initialDoc: doc,
     });
 
-    store.beginTextEdit();
+    const session = store.beginEditSession();
     for (const label of ['Step', 'Step Final']) {
-      store.dispatch(
-        { type: 'UPDATE_NODE', path: [], nodeId: 'n1', patch: { label } },
-        { recordUndo: false },
-      );
+      session.apply({ type: 'UPDATE_NODE', path: [], nodeId: 'n1', patch: { label } });
     }
-    store.commitTextEdit();
+    session.end();
 
     expect(store.getState().history.undoStack).toHaveLength(1);
     expect(store.undo()).toBe(true);
@@ -334,7 +336,7 @@ describe('AppStore', () => {
     expect(spiralSpot.y % 20).toBe(0);
   });
 
-  it('handles invalid navBack entries, no-op text edits, and undo path invalidation', () => {
+  it('handles invalid navBack entries, empty edit sessions, and undo path invalidation', () => {
     const child: Layer = { nodes: [makeNode('c1')], edges: [] };
     const doc = makeDoc([
       makeNode('n1', { child, label: 'Sub' }),
@@ -346,10 +348,11 @@ describe('AppStore', () => {
       initialDoc: doc,
     });
 
-    // No-op beginTextEdit/commitTextEdit does not push undo
+    // A session in which nothing changes does not push undo
     const undoBefore = store.getState().history.undoStack.length;
-    store.beginTextEdit();
-    store.commitTextEdit();
+    const session = store.beginEditSession();
+    session.apply({ type: 'MOVE_NODE', path: [], nodeId: 'n1', x: 100, y: 100 });
+    session.end();
     expect(store.getState().history.undoStack).toHaveLength(undoBefore);
 
     // Undo when currently inside a subflow that didn't exist in prior snapshot resets path to []
@@ -415,6 +418,7 @@ describe('AppStore chart files', () => {
     files.nextOpen = file;
 
     await expect(store.openFile()).resolves.toEqual({ status: 'ok' });
+    store.setMode('edit');
     expect(store.getState().doc.title).toBe('Lab');
     expect(store.getFileState()).toEqual({ name: 'lab.json', unsaved: false });
 
@@ -457,6 +461,7 @@ describe('AppStore chart files', () => {
     const { files, store } = setup();
     files.nextOpen = chartFile('a.json', 'A');
     await store.openFile();
+    store.setMode('edit');
     store.dispatch(rename('A changed'));
 
     files.nextOpen = chartFile('b.json', 'B');
@@ -501,6 +506,7 @@ describe('AppStore chart files', () => {
     const original = chartFile('original.json', 'Original');
     files.nextOpen = original;
     await store.openFile();
+    store.setMode('edit');
     store.dispatch(rename('Changed'));
 
     files.nextNew = null;
@@ -523,6 +529,7 @@ describe('AppStore chart files', () => {
     const file = chartFile('lab.json', 'Lab');
     files.nextOpen = file;
     await store.openFile();
+    store.setMode('edit');
     store.dispatch(rename('Changed'));
 
     file.failWrite = new Error('disk full');
@@ -532,7 +539,7 @@ describe('AppStore chart files', () => {
     });
     expect(store.getFileState().unsaved).toBe(true);
 
-    file.failWrite = Object.assign(new Error('denied'), { name: 'NotAllowedError' });
+    file.failWrite = new FilePermissionError();
     await store.save();
     expect(toasts.at(-1)).toBe(
       'Could not save to lab.json: permission to use the file was not granted.',
@@ -573,6 +580,7 @@ describe('AppStore chart files', () => {
       },
     };
     await store.openFile();
+    store.setMode('edit');
 
     store.dispatch(rename('First'));
     const first = store.save();
@@ -638,5 +646,154 @@ describe('AppStore chart files', () => {
     expect(store.canPaste()).toBe(true);
     store.paste({ x: 0, y: 0 });
     expect(store.getCurrentLayer().layer.nodes.map((n) => n.label)).toEqual(['Node n1']);
+  });
+});
+
+describe('AppStore rules', () => {
+  const child: Layer = { nodes: [makeNode('c1')], edges: [] };
+  const setup = (nodes: FlowNode[] = [makeNode('n1', { x: 200, y: 200 })]) =>
+    new AppStore({
+      files: new InMemoryChartFiles(),
+      ids: createMockIds(100),
+      initialDoc: makeDoc(nodes),
+    });
+  const move = (x: number) => ({ type: 'MOVE_NODE', path: [], nodeId: 'n1', x, y: 200 }) as const;
+  const steps = (store: AppStore) => store.getState().history.undoStack.length;
+
+  it('refuses every change to the chart in present mode', () => {
+    const store = setup();
+    store.dispatch(move(300));
+    store.dispatch(move(400));
+    store.undo();
+    store.setMode('present');
+    const { doc, history } = store.getState();
+
+    expect(store.dispatch(move(500))).toEqual({ doc, changed: false });
+    expect(store.dispatch({ type: 'REPLACE_DOCUMENT', doc: makeDoc() }).changed).toBe(false);
+    expect(store.beginEditSession().apply(move(500)).changed).toBe(false);
+    expect(store.addNodeAt({ x: 0, y: 0 }).changed).toBe(false);
+    expect(store.undo()).toBe(false);
+    expect(store.redo()).toBe(false);
+    expect(store.getState().doc).toBe(doc);
+    expect(store.getState().history).toBe(history);
+  });
+
+  it('starts a new undo step in a session after another change, and after it ends', () => {
+    const store = setup();
+    const session = store.beginEditSession();
+    session.apply(move(220));
+    session.apply(move(240));
+    expect(steps(store)).toBe(1);
+
+    store.dispatch(move(260));
+    session.apply(move(280));
+    session.apply(move(300));
+    expect(steps(store)).toBe(3);
+
+    store.undo();
+    session.apply(move(320));
+    expect(steps(store)).toBe(3);
+
+    session.end();
+    session.apply(move(340));
+    session.apply(move(360));
+    expect(steps(store)).toBe(5);
+  });
+
+  it('keeps a step active in present mode, and after going up the one just left', () => {
+    const store = setup([makeNode('a'), makeNode('b', { x: 400, child })]);
+    expect(store.getState().selection).toBeNull();
+    store.setMode('present');
+    expect(store.getState().selection).toEqual({ kind: 'node', id: 'a' });
+    store.enterNode('b');
+    expect(store.getState().selection).toEqual({ kind: 'node', id: 'c1' });
+    store.navigateUp();
+    expect(store.getState().selection).toEqual({ kind: 'node', id: 'b' });
+  });
+
+  it('highlights the start of a chart opened while inside a sub-flow', async () => {
+    const files = new InMemoryChartFiles();
+    const store = new AppStore({ files, ids: createMockIds() });
+    // Two copies of one chart share ids, as after Save as
+    const doc = makeDoc([makeNode('a'), makeNode('b', { x: 400, child })]);
+    files.nextOpen = new InMemoryChartFile('a.json', JSON.stringify(doc));
+    await store.openFile();
+    store.enterNode('b');
+    await store.openFile();
+    expect(store.getState().path).toEqual([]);
+    expect(store.getState().selection).toEqual({ kind: 'node', id: 'a' });
+  });
+
+  it('shows notes only for a step that has some or is already pinned', () => {
+    const store = setup([makeNode('a', { note: 'Why' }), makeNode('b')]);
+    const toasts: string[] = [];
+    store.onToast((event) => toasts.push(event.message));
+    store.requestNote('b');
+    expect(toasts).toEqual(['This step has no notes']);
+    store.requestNote('a');
+    expect(store.isNotePinned('a')).toBe(true);
+    store.dispatch({ type: 'UPDATE_NODE', path: [], nodeId: 'a', patch: { note: '' } });
+    store.requestNote('a');
+    expect(store.isNotePinned('a')).toBe(false);
+  });
+
+  it('asks before discarding only when something is unsaved', async () => {
+    const asked: ConfirmDialogOptions[] = [];
+    const dialog: DialogPort = {
+      prompt: async () => null,
+      confirm: async (options) => {
+        asked.push(options);
+        return false;
+      },
+    };
+    const empty = new AppStore({ files: new InMemoryChartFiles(), ids: createMockIds() });
+    await expect(empty.confirmDiscard(dialog)).resolves.toBe(true);
+    expect(asked).toHaveLength(0);
+    await expect(setup().confirmDiscard(dialog)).resolves.toBe(false);
+    expect(asked[0]).toMatchObject({ title: 'Discard unsaved changes?', danger: true });
+  });
+
+  it('opens the first chart ready to present, keeps the mode after, and edits a new one', async () => {
+    const files = new InMemoryChartFiles();
+    const store = new AppStore({ files, ids: createMockIds() });
+    files.nextOpen = new InMemoryChartFile('a.json', JSON.stringify(makeDoc([makeNode('n1')])));
+    await store.openFile();
+    expect(store.getState().mode).toBe('present');
+    store.setMode('edit');
+    await store.openFile();
+    expect(store.getState().mode).toBe('edit');
+    store.setMode('present');
+    await store.openFile();
+    expect(store.getState().mode).toBe('present');
+    files.nextNew = new InMemoryChartFile('new.json');
+    await store.createFile();
+    expect(store.getState().mode).toBe('edit');
+  });
+
+  it('adds steps near a point or at it, using the default type', () => {
+    const store = setup();
+    const added = () => store.getCurrentLayer().layer.nodes.at(-1)!;
+    store.addNodeNear('dec', { x: 200, y: 200 });
+    expect(added().type).toBe('dec');
+    expect(added()).not.toMatchObject({ x: 200, y: 200 });
+    store.addNodeAt({ x: 509, y: 311 });
+    expect(added()).toMatchObject({ type: 'step', x: 500, y: 320 });
+    store.addConnectedNode('n1', { x: 700, y: 200 });
+    expect(added()).toMatchObject({ type: 'step', x: 700, y: 200 });
+  });
+
+  it('says what happened when a step is dropped into another', () => {
+    const store = setup([makeNode('a'), makeNode('b', { x: 400 })]);
+    store.dispatch({ type: 'ADD_EDGE', path: [], from: 'a', to: 'b' });
+    const toasts: ToastEvent[] = [];
+    store.onToast((event) => toasts.push(event));
+    store.dropNodeInto('a', 'b');
+    expect(toasts).toEqual([
+      {
+        message:
+          'Moved \u201cNode a\u201d into \u201cNode b\u201d (new sub-flow); 1 connection removed',
+        durationMs: 4200,
+      },
+    ]);
   });
 });

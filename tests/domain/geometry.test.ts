@@ -11,6 +11,7 @@ import {
   worldToScreen,
   wrapText,
   zoomViewportAt,
+  panToShow,
 } from '../../src/domain/geometry.js';
 import { createDefaultNodeRegistry } from '../../src/domain/node-registry.js';
 import type { FlowNode, Layer, NodeTypeId, Viewport } from '../../src/domain/types.js';
@@ -227,5 +228,19 @@ describe('geometry', () => {
       expect(zoomViewportAt(view, pointerX, pointerY, 10).k).toBe(2.5);
       expect(zoomViewportAt(view, pointerX, pointerY, 0.1).k).toBe(0.25);
     });
+  });
+});
+
+describe('panToShow', () => {
+  const view = { x: 0, y: 0, k: 1 };
+  const size = { width: 100, height: 40 };
+  const canvas = { width: 800, height: 600 };
+
+  it('keeps the view when the node already shows', () => {
+    expect(panToShow(view, { x: 400, y: 300 }, size, canvas)).toBe(view);
+  });
+
+  it('pans just far enough from either edge', () => {
+    expect(panToShow(view, { x: 0, y: 600 }, size, canvas)).toEqual({ x: 66, y: -36, k: 1 });
   });
 });

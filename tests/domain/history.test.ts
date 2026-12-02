@@ -1,9 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  beginPendingEdit,
   canRedo,
   canUndo,
-  commitPendingEdit,
   createHistory,
   pushSnapshot,
   redoHistory,
@@ -39,7 +37,6 @@ describe('history', () => {
     expect(def).toEqual({
       undoStack: [],
       redoStack: [],
-      pendingSnapshot: null,
       maxEntries: 60,
     });
     expect(canUndo(def)).toBe(false);
@@ -111,35 +108,5 @@ describe('history', () => {
     expect(r2!.doc).toEqual(doc3);
     expect(canRedo(r2!.history)).toBe(false);
     expect(redoHistory(r2!.history, r2!.doc)).toBeNull();
-  });
-
-  it('handles pending edits for text/form sessions', () => {
-    const doc1 = makeDoc('Initial', 'Label A');
-    const doc2 = makeDoc('Initial', 'Label B');
-    const doc3 = makeDoc('Initial', 'Label C');
-
-    // Commit with no pending edit is a no-op
-    const h0 = createHistory(2);
-    expect(commitPendingEdit(h0, doc1)).toEqual(h0);
-
-    // Begin + commit without changes resets pendingSnapshot without pushing
-    const h1 = pushSnapshot(h0, makeDoc('Zero'));
-    const undone = undoHistory(h1, doc1)!;
-    const hPending = beginPendingEdit(undone.history, doc1);
-    expect(hPending.pendingSnapshot).toBe(JSON.stringify(doc1));
-
-    const hNoChange = commitPendingEdit(hPending, makeDoc('Initial', 'Label A'));
-    expect(hNoChange.pendingSnapshot).toBeNull();
-    expect(hNoChange.undoStack).toEqual([]);
-    expect(canRedo(hNoChange)).toBe(true);
-
-    // Begin + commit with changes pushes pendingSnapshot, clears redo, trims to maxEntries
-    const hBase = pushSnapshot(pushSnapshot(createHistory(2), doc1), doc2);
-    const hEditing = beginPendingEdit({ ...hBase, redoStack: [JSON.stringify(doc3)] }, doc2);
-    const hCommitted = commitPendingEdit(hEditing, doc3);
-
-    expect(hCommitted.pendingSnapshot).toBeNull();
-    expect(hCommitted.redoStack).toEqual([]);
-    expect(hCommitted.undoStack).toEqual([JSON.stringify(doc2), JSON.stringify(doc2)]);
   });
 });
