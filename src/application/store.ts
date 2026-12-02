@@ -1,22 +1,28 @@
 import { createBlankDocument, normalizeDocument, serializeDocument } from '../domain/codec.js';
 import { executeCommand, type CommandResult, type DocumentCommand } from '../domain/commands.js';
 import { sanitizeFileName } from '../domain/file-name.js';
-import { findClearSpot, fitViewport, snapToGrid } from '../domain/geometry.js';
+import { findClearSpot, fitViewport, panToShow, snapToGrid } from '../domain/geometry.js';
 import {
+  canRedo,
+  canUndo,
   createHistory,
   pushSnapshot,
   redoHistory,
   undoHistory,
   type HistoryState,
 } from '../domain/history.js';
-import {
-  DEFAULT_NODE_TYPE,
-  defaultNodeRegistry,
-  type NodeTypeRegistry,
-} from '../domain/node-registry.js';
+import { DEFAULT_NODE_TYPE, type NodeTypeRegistry } from '../domain/node-registry.js';
 import { hasNotes } from '../domain/notes.js';
-import { nextActiveStep } from '../domain/spatial-navigation.js';
 import {
+  nextActiveStep,
+  nodeInDirection,
+  startNode,
+  type Direction,
+} from '../domain/spatial-navigation.js';
+import { turnPositions } from '../domain/symmetric-layout.js';
+import {
+  collectLayers,
+  countDeep,
   findEdge,
   findNode,
   getLayerAt,
@@ -27,10 +33,14 @@ import {
 } from '../domain/tree.js';
 import type {
   AppMode,
+  DeepCount,
   FlowDocument,
+  FlowEdge,
   FlowNode,
   IdGenerator,
+  Layer,
   LayerContext,
+  LayerEntry,
   LayerPath,
   NodeTypeId,
   Point,
@@ -38,11 +48,21 @@ import type {
   Selection,
   Viewport,
 } from '../domain/types.js';
+import type {
+  AppPorts,
+  AppState,
+  EditSession,
+  FileResult,
+  FileState,
+  NoteCard,
+  StoreChangeTopic,
+  ToastEvent,
+} from './inbound-ports.js';
 import {
   FilePermissionError,
   type ChartFile,
   type ChartFilePort,
-  type DialogPort,
+  type ConfirmPort,
 } from './ports.js';
 
 const DEFAULT_TOAST_DURATION_MS = 3200;
@@ -59,14 +79,6 @@ const SPIRAL_DIRS: readonly (readonly [number, number])[] = [
   [0, -1],
 ];
 
-/** A note card the user has pinned open. Offsets are set once it has been dragged. */
-export interface NoteCard {
-  readonly path: LayerPath;
-  readonly nodeId: string;
-  readonly offsetX: number | null;
-  readonly offsetY: number | null;
-}
-
 /** A step, with everything under it, waiting to be pasted. */
 interface ClipboardEntry {
   readonly node: FlowNode;
@@ -76,67 +88,12 @@ interface ClipboardEntry {
   readonly generation: number;
 }
 
-/** Granular change topics emitted to store subscribers. */
-export type StoreChangeTopic =
-  | 'doc'
-  | 'selection'
-  | 'navigation'
-  | 'view'
-  | 'mode'
-  | 'tooltip'
-  | 'outline'
-  | 'toast'
-  | 'file'
-  | 'clipboard';
-
-/** Toast notification payload emitted by AppStore. */
-export interface ToastEvent {
-  readonly message: string;
-  readonly durationMs: number;
-}
-
-/** Readonly snapshot of the full application state. */
-export interface AppState {
-  readonly doc: FlowDocument;
-  readonly path: LayerPath;
-  readonly selection: Selection;
-  readonly mode: AppMode;
-  readonly views: Readonly<Record<string, Viewport>>;
-  readonly navBack: readonly LayerPath[];
-  readonly collapsedLayers: Readonly<Record<string, boolean>>;
-  /** Pinned note cards on every layer, in the order they were opened. */
-  readonly notes: readonly NoteCard[];
-  /** The step on the current layer whose note is being previewed on hover. */
-  readonly preview: string | null;
-  readonly history: HistoryState;
-}
-
 /** Dependencies and optional initial document for constructing an AppStore. */
 export interface AppStoreOptions {
   readonly files: ChartFilePort;
   readonly ids: IdGenerator;
-  readonly registry?: NodeTypeRegistry;
+  readonly registry: NodeTypeRegistry;
   readonly initialDoc?: FlowDocument;
-}
-
-/**
- * A run of related changes that Undo reverses together. If the chart is altered some other way
- * in the middle, the next change starts a new undo step.
- */
-export interface EditSession {
-  apply(command: DocumentCommand): CommandResult;
-  /** Closes the session. Anything applied afterwards is an undo step of its own. */
-  end(): void;
-}
-
-/** Outcome of an action that involves choosing, reading or writing a chart file. */
-export type FileResult =
-  { readonly status: 'ok' | 'cancelled' } | { readonly status: 'failed'; readonly error: string };
-
-/** The connected chart file, and whether the chart differs from what is in it. */
-export interface FileState {
-  readonly name: string | null;
-  readonly unsaved: boolean;
 }
 
 function failed(prefix: string, error: unknown): FileResult {
@@ -162,7 +119,7 @@ function createEmptyPlaceholderDocument(): FlowDocument {
 }
 
 /** Central reactive application store orchestrating document commands, history, navigation, and persistence. */
-export class AppStore {
+export class AppStore implements AppPorts {
   private readonly files: ChartFilePort;
   private readonly ids: IdGenerator;
   private readonly registry: NodeTypeRegistry;
@@ -197,7 +154,7 @@ export class AppStore {
   constructor(options: AppStoreOptions) {
     this.files = options.files;
     this.ids = options.ids;
-    this.registry = options.registry ?? defaultNodeRegistry;
+    this.registry = options.registry;
     this.doc = options.initialDoc ?? createEmptyPlaceholderDocument();
     this.chartLoaded = options.initialDoc !== undefined;
   }
@@ -220,7 +177,7 @@ export class AppStore {
   }
 
   /** Resolves true when there is nothing unsaved to lose, or the user agrees to lose it. */
-  async confirmDiscard(dialog: DialogPort): Promise<boolean> {
+  async confirmDiscard(dialog: ConfirmPort): Promise<boolean> {
     if (!this.getFileState().unsaved) {
       return true;
     }
@@ -319,13 +276,57 @@ export class AppStore {
       collapsedLayers: this.collapsedLayers,
       notes: this.notes,
       preview: this.preview,
-      history: this.history,
     };
   }
 
   /** Resolves the LayerContext for the current path, falling back to root. Does not change state. */
   getCurrentLayer(): LayerContext {
     return getLayerAt(this.doc, this.path) ?? { layer: this.doc.root, parents: [] };
+  }
+
+  findStep(nodeId: string): FlowNode | undefined {
+    return findNode(this.getCurrentLayer().layer, nodeId);
+  }
+
+  findConnection(edgeId: string): FlowEdge | undefined {
+    return findEdge(this.getCurrentLayer().layer, edgeId);
+  }
+
+  getLayerNames(path: LayerPath): string[] | null {
+    return getLayerNames(this.doc, path);
+  }
+
+  getLayerName(path: LayerPath): string | null {
+    const nodeId = path[path.length - 1];
+    if (nodeId === undefined) return this.doc.title;
+    const parent = getLayerAt(this.doc, path.slice(0, -1));
+    return (parent && findNode(parent.layer, nodeId)?.label) ?? null;
+  }
+
+  getLayers(): readonly LayerEntry[] {
+    return collectLayers(this.doc);
+  }
+
+  countBelow(layer: Layer): DeepCount {
+    return countDeep(layer);
+  }
+
+  getTurnPositions(): number {
+    return turnPositions(this.getCurrentLayer().layer);
+  }
+
+  fitWithin(viewportRect: Rect): Viewport {
+    return fitViewport(this.getCurrentLayer().layer, viewportRect, this.registry);
+  }
+
+  panToNode(nodeId: string, viewportRect: Rect): 'panned' | 'in-view' | 'skipped' {
+    const node = this.findStep(nodeId);
+    if (!node || viewportRect.width <= 0) return 'skipped';
+    const view = this.getOrFitView(viewportRect);
+    const next = panToShow(view, node, this.registry.get(node.type).size, viewportRect);
+    if (next === view) return 'in-view';
+    this.setView(next);
+    return 'panned';
   }
 
   /** Returns the cached viewport for the current layer, or computes and caches it via fitViewport. */
@@ -534,6 +535,14 @@ export class AppStore {
     return node;
   }
 
+  canUndo(): boolean {
+    return canUndo(this.history);
+  }
+
+  canRedo(): boolean {
+    return canRedo(this.history);
+  }
+
   /** Reverts to the previous undo snapshot if available, returning true when applied. */
   undo(): boolean {
     if (this.mode !== 'edit') return false;
@@ -574,6 +583,16 @@ export class AppStore {
     }
     this.selection = selection;
     this.notify(['selection']);
+  }
+
+  moveHighlight(direction: Direction): string | null {
+    const { layer } = this.getCurrentLayer();
+    const current =
+      this.selection?.kind === 'node' ? findNode(layer, this.selection.id) : undefined;
+    const next = current ? nodeInDirection(layer, current.id, direction) : startNode(layer);
+    if (!next) return null;
+    this.select({ kind: 'node', id: next.id });
+    return next.id;
   }
 
   /** Navigates to the given LayerPath, clearing selection, target cached view, and hover preview. */
@@ -704,6 +723,10 @@ export class AppStore {
   /** Whether a step on the current layer has its note pinned open. */
   isNotePinned(nodeId: string): boolean {
     return this.notes.some((note) => this.isNoteFor(note, nodeId));
+  }
+
+  getOpenNotes(): readonly NoteCard[] {
+    return this.notes.filter((note) => isSamePath(note.path, this.path));
   }
 
   /** Pins a step's note open, or closes it. Other open notes are left alone. */

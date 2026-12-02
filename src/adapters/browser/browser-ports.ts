@@ -1,9 +1,5 @@
-import type {
-  ClockPort,
-  FullscreenPort,
-  IdGenerator,
-  MotionPreferencePort,
-} from '../../application/ports.js';
+import type { IdGenerator } from '../../application/ports.js';
+import type { ClockPort, FullscreenPort, MotionPreferencePort } from '../ui-ports.js';
 
 const BASE36_ALPHABET = '0123456789abcdefghijklmnopqrstuvwxyz';
 const ID_TOKEN_LENGTH = 8;
@@ -61,13 +57,8 @@ export class SequenceIdGenerator implements IdGenerator {
   }
 }
 
-/** ClockPort implementation wrapping standard Date.now and global timer functions. */
+/** ClockPort implementation wrapping the global timer functions. */
 export class SystemClock implements ClockPort {
-  /** Returns the current epoch timestamp in milliseconds. */
-  now(): number {
-    return Date.now();
-  }
-
   /** Schedules a callback after ms milliseconds using globalThis.setTimeout. */
   setTimeout(fn: () => void, ms: number): number {
     return globalThis.setTimeout(fn, ms);
@@ -117,5 +108,14 @@ export class BrowserFullscreenAdapter implements FullscreenPort {
 
   onChange(listener: () => void): void {
     this.doc.addEventListener('fullscreenchange', listener);
+  }
+}
+
+/** The browser's localStorage, or null where reading it is not allowed. */
+export function findLocalStorage(): Storage | null {
+  try {
+    return window.localStorage ?? null;
+  } catch {
+    return null;
   }
 }

@@ -1,17 +1,20 @@
-import type { AppStore } from '../../application/store.js';
+import type { ChartQueries } from '../../application/inbound-ports.js';
 import type { LayerPath } from '../../domain/types.js';
 import { escapeHtml } from './dom-utils.js';
 
+/** What this needs of the application. */
+type CrumbsStore = Pick<ChartQueries, 'getState' | 'getCurrentLayer'>;
+
 export class CrumbsRenderer {
   private readonly container: HTMLElement;
-  private readonly store: AppStore;
+  private readonly store: CrumbsStore;
   private readonly onNavigate: (path: LayerPath) => void;
   private readonly onBack: () => void;
   private readonly onUp: () => void;
 
   constructor(
     container: HTMLElement,
-    store: AppStore,
+    store: CrumbsStore,
     callbacks: {
       readonly onNavigate: (path: LayerPath) => void;
       readonly onBack: () => void;

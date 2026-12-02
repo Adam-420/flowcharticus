@@ -1,4 +1,3 @@
-import type { LayoutSettings } from '../domain/symmetric-layout.js';
 import type { IdGenerator } from '../domain/types.js';
 
 export type { IdGenerator };
@@ -28,54 +27,7 @@ export interface ChartFilePort {
   pickNew(suggestedName: string): Promise<ChartFile | null>;
 }
 
-/** Every theme that can be chosen. 'auto' follows the computer's light or dark setting. */
-export const THEMES = [
-  'auto',
-  'light',
-  'dark',
-  'high-contrast',
-  'sepia',
-  'midnight',
-  'forest',
-] as const;
-
-export type ThemePreference = (typeof THEMES)[number];
-
-export interface PanelPreferences {
-  outline: boolean;
-  side: boolean;
-}
-
-/** Persistence port for panel, color theme and Sym preferences. */
-export interface PreferencesPort {
-  loadPanelPrefs(): PanelPreferences;
-  savePanelPrefs(prefs: PanelPreferences): void;
-  loadTheme(): ThemePreference | null;
-  saveTheme(theme: ThemePreference): void;
-  loadLayout(): LayoutSettings | null;
-  saveLayout(settings: LayoutSettings): void;
-}
-
-/** Port for showing the app full screen. */
-export interface FullscreenPort {
-  isSupported(): boolean;
-  isActive(): boolean;
-  /** Enters or leaves full screen. A refusal by the browser is ignored. */
-  toggle(): Promise<void>;
-  /** Called whenever full screen starts or ends, including when the user presses Esc. */
-  onChange(listener: () => void): void;
-}
-
-/** Options accepted by DialogPort.prompt. */
-export interface PromptDialogOptions {
-  readonly title: string;
-  readonly message?: string;
-  readonly defaultValue?: string;
-  readonly placeholder?: string;
-  readonly requiredError?: string;
-}
-
-/** Options accepted by DialogPort.confirm. */
+/** Options accepted by ConfirmPort.confirm. */
 export interface ConfirmDialogOptions {
   readonly title: string;
   readonly message: string;
@@ -83,20 +35,7 @@ export interface ConfirmDialogOptions {
   readonly danger?: boolean;
 }
 
-/** Port for non-blocking in-app modal dialogs replacing native browser prompts. */
-export interface DialogPort {
-  prompt(options: PromptDialogOptions): Promise<string | null>;
+/** Port for asking the user to agree to something. */
+export interface ConfirmPort {
   confirm(options: ConfirmDialogOptions): Promise<boolean>;
-}
-
-/** Port abstracting wall-clock time and scheduled timers for deterministic testing. */
-export interface ClockPort {
-  now(): number;
-  setTimeout(fn: () => void, ms: number): number;
-  clearTimeout(id: number): void;
-}
-
-/** Port querying whether the user prefers reduced motion. */
-export interface MotionPreferencePort {
-  prefersReducedMotion(): boolean;
 }

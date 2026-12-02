@@ -5,6 +5,7 @@ import {
   type InteractionContext,
   type InteractionState,
 } from '../../src/application/interaction.js';
+import { defaultNodeRegistry } from '../../src/domain/node-registry.js';
 import type { FlowNode, Layer, Viewport } from '../../src/domain/types.js';
 
 function makeNode(id: string, x: number, y: number, label = `Node ${id}`): FlowNode {
@@ -32,6 +33,7 @@ function makeContext(overrides: Partial<InteractionContext> = {}): InteractionCo
     view: defaultView,
     rectOrigin: { x: 0, y: 0 },
     mode: 'edit',
+    registry: defaultNodeRegistry,
     ...overrides,
   };
 }

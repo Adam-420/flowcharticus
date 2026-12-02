@@ -4,6 +4,7 @@ import {
   MediaQueryMotionAdapter,
   SequenceIdGenerator,
   SystemClock,
+  findLocalStorage,
   BrowserFullscreenAdapter,
 } from '../../src/adapters/browser/browser-ports.js';
 
@@ -76,14 +77,18 @@ describe('CryptoIdGenerator', () => {
   });
 });
 
-describe('SystemClock', () => {
-  it('delegates now() to Date.now', () => {
-    const clock = new SystemClock();
-    vi.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000);
-
-    expect(clock.now()).toBe(1_700_000_000_000);
+describe('findLocalStorage', () => {
+  it('returns the storage, or null where reading it is not possible', () => {
+    vi.stubGlobal('window', undefined);
+    expect(findLocalStorage()).toBeNull();
+    const localStorage = {};
+    vi.stubGlobal('window', { localStorage });
+    expect(findLocalStorage()).toBe(localStorage);
+    vi.unstubAllGlobals();
   });
+});
 
+describe('SystemClock', () => {
   it('delegates setTimeout and clearTimeout to global timers', () => {
     vi.useFakeTimers();
     const clock = new SystemClock();

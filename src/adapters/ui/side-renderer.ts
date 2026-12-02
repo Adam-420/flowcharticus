@@ -1,8 +1,7 @@
-import type { AppStore, EditSession } from '../../application/store.js';
+import type { ChartQueries, EditSession, EditingPort } from '../../application/inbound-ports.js';
 import type { DocumentCommand, NodePatch } from '../../domain/commands.js';
-import { defaultNodeRegistry, type NodeTypeRegistry } from '../../domain/node-registry.js';
+import type { NodeTypeRegistry } from '../../domain/node-registry.js';
 import { hasNotes, noteStyleOf, PROCESS_FIELDS, processNotesOf } from '../../domain/notes.js';
-import { countDeep, findEdge, findNode, getLayerNames } from '../../domain/tree.js';
 import type { FlowNode } from '../../domain/types.js';
 import { armConfirmButton, escapeHtml } from './dom-utils.js';
 import { processNotesHtml } from './process-notes-view.js';
@@ -14,9 +13,19 @@ export interface SideRendererCallbacks {
   readonly onPaste: () => void;
 }
 
+/** What this needs of the application. */
+type SideStore = Pick<
+  ChartQueries,
+  'getState' | 'getCurrentLayer' | 'findStep' | 'findConnection' | 'getLayerNames' | 'countBelow'
+> &
+  Pick<
+    EditingPort,
+    'dispatch' | 'beginEditSession' | 'canPaste' | 'copySelection' | 'cutSelection'
+  >;
+
 export class SideRenderer {
   private readonly sideEl: HTMLElement;
-  private readonly store: AppStore;
+  private readonly store: SideStore;
   private readonly registry: NodeTypeRegistry;
   private readonly callbacks: SideRendererCallbacks;
   /** Open while a field has focus, so that Undo reverses all that was typed into it. */
@@ -24,9 +33,9 @@ export class SideRenderer {
 
   constructor(
     sideEl: HTMLElement,
-    store: AppStore,
+    store: SideStore,
     callbacks: SideRendererCallbacks,
-    registry: NodeTypeRegistry = defaultNodeRegistry,
+    registry: NodeTypeRegistry,
   ) {
     this.sideEl = sideEl;
     this.store = store;
@@ -39,13 +48,15 @@ export class SideRenderer {
     const state = this.store.getState();
     const { layer, parents } = this.store.getCurrentLayer();
     const parent = parents[parents.length - 1];
-    const node = state.selection?.kind === 'node' ? findNode(layer, state.selection.id) : undefined;
-    const edge = state.selection?.kind === 'edge' ? findEdge(layer, state.selection.id) : undefined;
+    const node =
+      state.selection?.kind === 'node' ? this.store.findStep(state.selection.id) : undefined;
+    const edge =
+      state.selection?.kind === 'edge' ? this.store.findConnection(state.selection.id) : undefined;
 
     let html = '';
 
     if (node && state.mode === 'edit') {
-      const subCounts = node.child ? countDeep(node.child) : null;
+      const subCounts = node.child ? this.store.countBelow(node.child) : null;
       const typeOptions = this.registry
         .list()
         .map(
@@ -77,7 +88,7 @@ export class SideRenderer {
         `<div class="sec"><button type="button" class="btn danger" data-act="del-node">Delete step</button></div>`;
     } else if (node) {
       const spec = this.registry.get(node.type);
-      const linkNames = node.link ? getLayerNames(state.doc, node.link) : null;
+      const linkNames = node.link ? this.store.getLayerNames(node.link) : null;
       html +=
         `<div class="sec"><div class="kicker">${escapeHtml(spec.label)}</div>` +
         `<h2 class="big">${escapeHtml(node.label || 'Untitled')}</h2>` +
@@ -91,8 +102,8 @@ export class SideRenderer {
           : '') +
         `</div>`;
     } else if (edge && state.mode === 'edit') {
-      const fromNode = findNode(layer, edge.from);
-      const toNode = findNode(layer, edge.to);
+      const fromNode = this.store.findStep(edge.from);
+      const toNode = this.store.findStep(edge.to);
       html +=
         `<div class="sec"><div class="kicker">Connection</div>` +
         `<p class="meta">${escapeHtml(fromNode?.label || 'Untitled')} \u2192 ${escapeHtml(toNode?.label || 'Untitled')}</p>` +
@@ -100,7 +111,7 @@ export class SideRenderer {
         `<div class="btnrow"><button type="button" class="btn" data-act="flip">Reverse direction</button>` +
         `<button type="button" class="btn danger" data-act="del-edge">Delete</button></div></div>`;
     } else {
-      const deepCounts = countDeep(layer);
+      const deepCounts = this.store.countBelow(layer);
       html +=
         `<div class="sec"><div class="kicker">${parent ? 'About this layer' : 'This chart'}</div>` +
         `<h2 class="big">${escapeHtml(parent ? parent.label || 'Untitled' : state.doc.title)}</h2>` +
@@ -181,7 +192,7 @@ export class SideRenderer {
         `<button type="button" class="btn primary" data-act="link-pick">Choose layer\u2026</button></div>`
       );
     }
-    const names = getLayerNames(this.store.getState().doc, node.link);
+    const names = this.store.getLayerNames(node.link);
     const statusHtml = names
       ? `<p class="meta">${escapeHtml(names.join(' \u203a '))}</p>`
       : `<p class="err">The linked layer no longer exists.</p>`;

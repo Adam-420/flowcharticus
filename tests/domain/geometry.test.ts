@@ -13,7 +13,7 @@ import {
   zoomViewportAt,
   panToShow,
 } from '../../src/domain/geometry.js';
-import { createDefaultNodeRegistry } from '../../src/domain/node-registry.js';
+import { createDefaultNodeRegistry, defaultNodeRegistry } from '../../src/domain/node-registry.js';
 import type { FlowNode, Layer, NodeTypeId, Viewport } from '../../src/domain/types.js';
 
 function makeNode(id: string, type: NodeTypeId = 'step', x = 0, y = 0): FlowNode {
@@ -46,10 +46,10 @@ describe('geometry', () => {
 
   describe('halfSize and boundaryPoint', () => {
     it('computes halfSize from node registry', () => {
-      expect(halfSize(makeNode('a', 'term'))).toEqual({ x: 86, y: 27 });
-      expect(halfSize(makeNode('b', 'step'))).toEqual({ x: 86, y: 33 });
-      expect(halfSize(makeNode('c', 'dec'))).toEqual({ x: 104, y: 54 });
-      expect(halfSize(makeNode('d', 'data'))).toEqual({ x: 88, y: 33 });
+      expect(halfSize(makeNode('a', 'term'), defaultNodeRegistry)).toEqual({ x: 86, y: 27 });
+      expect(halfSize(makeNode('b', 'step'), defaultNodeRegistry)).toEqual({ x: 86, y: 33 });
+      expect(halfSize(makeNode('c', 'dec'), defaultNodeRegistry)).toEqual({ x: 104, y: 54 });
+      expect(halfSize(makeNode('d', 'data'), defaultNodeRegistry)).toEqual({ x: 88, y: 33 });
     });
 
     it('delegates boundaryPoint to registry and respects custom registries', () => {
@@ -64,7 +64,7 @@ describe('geometry', () => {
     it('computes straight quadratic curve when hasReversePair is false', () => {
       const from = makeNode('a', 'step', 0, 0); // half: 86, 33
       const to = makeNode('b', 'step', 300, 0); // half: 86, 33
-      const geom = edgeGeometry(from, to, false);
+      const geom = edgeGeometry(from, to, false, defaultNodeRegistry);
 
       expect(geom.control).toEqual({ x: 150, y: 0 });
       expect(geom.start).toEqual({ x: 86, y: 0 });
@@ -75,7 +75,7 @@ describe('geometry', () => {
     it('applies 34px perpendicular control offset and quadratic midpoint when hasReversePair is true', () => {
       const from = makeNode('a', 'step', 0, 0);
       const to = makeNode('b', 'step', 300, 0);
-      const geom = edgeGeometry(from, to, true);
+      const geom = edgeGeometry(from, to, true, defaultNodeRegistry);
 
       // dx=300, dy=0, len=300, off=34 -> cx = 150 - 0 = 150, cy = 0 + (300/300)*34 = 34
       expect(geom.control).toEqual({ x: 150, y: 34 });
@@ -93,7 +93,7 @@ describe('geometry', () => {
     it('handles coincident nodes safely without NaN', () => {
       const from = makeNode('a', 'step', 100, 100);
       const to = makeNode('b', 'step', 100, 100);
-      const geom = edgeGeometry(from, to, true);
+      const geom = edgeGeometry(from, to, true, defaultNodeRegistry);
       expect(Number.isNaN(geom.control.x)).toBe(false);
       expect(Number.isNaN(geom.control.y)).toBe(false);
     });
@@ -132,16 +132,16 @@ describe('geometry', () => {
       const top = makeNode('top', 'step', 120, 110);
       const layer: Layer = { nodes: [bottom, top], edges: [] };
 
-      expect(hitTestLayer(layer, 110, 105)?.id).toBe('top');
-      expect(hitTestLayer(layer, 110, 105, 'top')?.id).toBe('bottom');
-      expect(hitTestLayer(layer, 500, 500)).toBeNull();
+      expect(hitTestLayer(layer, 110, 105, undefined, defaultNodeRegistry)?.id).toBe('top');
+      expect(hitTestLayer(layer, 110, 105, 'top', defaultNodeRegistry)?.id).toBe('bottom');
+      expect(hitTestLayer(layer, 500, 500, undefined, defaultNodeRegistry)).toBeNull();
     });
 
     it('respects diamond shape for decision nodes', () => {
       const dec = makeNode('d1', 'dec', 100, 100); // half: 104, 54
       const layer: Layer = { nodes: [dec], edges: [] };
-      expect(hitTestLayer(layer, 100, 100)?.id).toBe('d1');
-      expect(hitTestLayer(layer, 190, 140)).toBeNull();
+      expect(hitTestLayer(layer, 100, 100, undefined, defaultNodeRegistry)?.id).toBe('d1');
+      expect(hitTestLayer(layer, 190, 140, undefined, defaultNodeRegistry)).toBeNull();
     });
   });
 
@@ -162,19 +162,19 @@ describe('geometry', () => {
   describe('fitViewport', () => {
     it('centers empty layer or narrow viewport with scale 1', () => {
       const empty: Layer = { nodes: [], edges: [] };
-      expect(fitViewport(empty, { width: 800, height: 600 })).toEqual({
+      expect(fitViewport(empty, { width: 800, height: 600 }, defaultNodeRegistry)).toEqual({
         x: 400,
         y: 300,
         k: 1,
       });
 
       const nonEmpty: Layer = { nodes: [makeNode('a', 'step', 100, 100)], edges: [] };
-      expect(fitViewport(nonEmpty, { width: 5, height: 400 })).toEqual({
+      expect(fitViewport(nonEmpty, { width: 5, height: 400 }, defaultNodeRegistry)).toEqual({
         x: 2.5,
         y: 200,
         k: 1,
       });
-      expect(fitViewport(empty, { width: 0, height: 0 })).toEqual({
+      expect(fitViewport(empty, { width: 0, height: 0 }, defaultNodeRegistry)).toEqual({
         x: 300,
         y: 200,
         k: 1,
@@ -188,7 +188,7 @@ describe('geometry', () => {
       };
       // x0 = 120 - 86 - 14 = 20, x1 = 480 + 86 + 14 = 580 -> w = 560
       // y0 = 160 - 33 - 14 = 113, y1 = 160 + 33 + 34 = 227 -> h = 114
-      const view = fitViewport(layer, { width: 1000, height: 700 });
+      const view = fitViewport(layer, { width: 1000, height: 700 }, defaultNodeRegistry);
       // (1000 - 60)/560 = 1.678..., (700 - 130)/114 = 5 -> clamped to 1.25
       expect(view.k).toBe(1.25);
       expect(view.x).toBeCloseTo((1000 - 560 * 1.25) / 2 - 20 * 1.25, 6);
@@ -198,7 +198,7 @@ describe('geometry', () => {
         nodes: [makeNode('a', 'step', 0, 0), makeNode('b', 'step', 10000, 0)],
         edges: [],
       };
-      expect(fitViewport(wideLayer, { width: 800, height: 600 }).k).toBe(0.3);
+      expect(fitViewport(wideLayer, { width: 800, height: 600 }, defaultNodeRegistry).k).toBe(0.3);
     });
   });
 

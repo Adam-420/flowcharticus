@@ -1,20 +1,21 @@
-import type {
-  ClockPort,
-  FullscreenPort,
-  MotionPreferencePort,
-  PreferencesPort,
-} from '../../application/ports.js';
-import { THEMES, type ThemePreference } from '../../application/ports.js';
-import type { AppStore, StoreChangeTopic } from '../../application/store.js';
-import { panToShow, screenToWorld } from '../../domain/geometry.js';
-import { canRedo, canUndo } from '../../domain/history.js';
-import { defaultNodeRegistry, type NodeTypeRegistry } from '../../domain/node-registry.js';
-import { nodeInDirection, startNode, type Direction } from '../../domain/spatial-navigation.js';
-import { findNode } from '../../domain/tree.js';
-import type { AppMode, IdGenerator, LayerPath, NodeTypeId, Point } from '../../domain/types.js';
+import type { AppPorts, StoreChangeTopic } from '../../application/inbound-ports.js';
+import { screenToWorld } from '../../domain/geometry.js';
+import type { NodeTypeRegistry } from '../../domain/node-registry.js';
+import type { Direction } from '../../domain/spatial-navigation.js';
+import type { AppMode, LayerPath, NodeTypeId, Point } from '../../domain/types.js';
+import {
+  THEMES,
+  type AppearancePreferencesPort,
+  type ClockPort,
+  type DialogPort,
+  type FullscreenPort,
+  type LayoutPreferencesPort,
+  type MotionPreferencePort,
+  type ThemePreference,
+} from '../ui-ports.js';
 import { CanvasRenderer } from './canvas-renderer.js';
 import { CrumbsRenderer } from './crumbs-renderer.js';
-import { BrowserDialogAdapter, LayerPickerController } from './dialog-adapter.js';
+import { LayerPickerController } from './dialog-adapter.js';
 import { escapeHtml, requireElement } from './dom-utils.js';
 import { HelpDialogController } from './help-dialog.js';
 import { OutlineRenderer } from './outline-renderer.js';
@@ -34,23 +35,23 @@ const ARROW_DIRECTIONS: Readonly<Record<string, Direction>> = {
 
 export interface AppShellDeps {
   readonly doc: Document;
-  readonly store: AppStore;
-  readonly preferences: PreferencesPort;
-  readonly ids: IdGenerator;
+  readonly store: AppPorts;
+  readonly preferences: AppearancePreferencesPort & LayoutPreferencesPort;
+  readonly dialog: DialogPort;
   readonly clock: ClockPort;
   readonly motion: MotionPreferencePort;
   readonly fullscreen: FullscreenPort;
-  readonly registry?: NodeTypeRegistry;
+  readonly registry: NodeTypeRegistry;
 }
 
 export class AppShell {
   private readonly doc: Document;
-  private readonly store: AppStore;
-  private readonly preferences: PreferencesPort;
+  private readonly store: AppPorts;
+  private readonly preferences: AppearancePreferencesPort & LayoutPreferencesPort;
   private readonly motion: MotionPreferencePort;
   private readonly registry: NodeTypeRegistry;
 
-  private readonly dialog: BrowserDialogAdapter;
+  private readonly dialog: DialogPort;
   private readonly toast: ToastController;
   private readonly canvas: CanvasRenderer;
   private readonly outline: OutlineRenderer;
@@ -76,7 +77,7 @@ export class AppShell {
     this.preferences = deps.preferences;
     this.motion = deps.motion;
     this.fullscreen = deps.fullscreen;
-    this.registry = deps.registry ?? defaultNodeRegistry;
+    this.registry = deps.registry;
     // Applied first because hidden panels change the size of the canvas
     this.applySavedPreferences();
 
@@ -86,7 +87,7 @@ export class AppShell {
     this.presentModeBtn = requireElement<HTMLButtonElement>(this.doc, 'm-present');
     this.themeSelect = requireElement<HTMLSelectElement>(this.doc, 'theme');
 
-    this.dialog = new BrowserDialogAdapter(this.doc);
+    this.dialog = deps.dialog;
     this.toast = new ToastController(
       requireElement<HTMLElement>(this.doc, 'toast'),
       this.store,
@@ -266,8 +267,7 @@ export class AppShell {
   }
 
   private handleEnterNode(nodeId: string): void {
-    const { layer } = this.store.getCurrentLayer();
-    const node = findNode(layer, nodeId);
+    const node = this.store.findStep(nodeId);
     const view = this.store.getOrFitView(this.canvas.getViewportRect());
     const originX = node ? view.x + node.x * view.k : this.canvas.getViewportRect().width / 2;
     const originY = node ? view.y + node.y * view.k : this.canvas.getViewportRect().height / 2;
@@ -566,13 +566,8 @@ export class AppShell {
   }
 
   private moveHighlight(direction: Direction): void {
-    const { layer } = this.store.getCurrentLayer();
-    const { selection } = this.store.getState();
-    const current = selection?.kind === 'node' ? findNode(layer, selection.id) : undefined;
-    const next = current ? nodeInDirection(layer, current.id, direction) : startNode(layer);
-    if (!next) return;
-    this.store.select({ kind: 'node', id: next.id });
-    this.keepNodeInView(next.id);
+    const nextId = this.store.moveHighlight(direction);
+    if (nextId !== null) this.keepNodeInView(nextId);
   }
 
   private async openAnother(): Promise<void> {
@@ -636,9 +631,8 @@ export class AppShell {
   }
 
   private syncHistoryButtons(): void {
-    const { history } = this.store.getState();
-    this.undoBtn.disabled = !canUndo(history);
-    this.redoBtn.disabled = !canRedo(history);
+    this.undoBtn.disabled = !this.store.canUndo();
+    this.redoBtn.disabled = !this.store.canRedo();
   }
 
   private isPanelOn(which: 'outline' | 'side'): boolean {
@@ -691,16 +685,9 @@ export class AppShell {
 
   /** Pans just far enough if the node is cut off by the edge of the canvas. */
   private keepNodeInView(nodeId: string): void {
-    const node = findNode(this.store.getCurrentLayer().layer, nodeId);
-    const rect = this.canvas.getViewportRect();
-    if (!node || rect.width <= 0) return;
-    const view = this.store.getOrFitView(rect);
-    const next = panToShow(view, node, this.registry.get(node.type).size, rect);
-    if (next !== view) {
-      this.store.setView(next);
-    } else {
-      this.canvas.applyView();
-    }
+    const result = this.store.panToNode(nodeId, this.canvas.getViewportRect());
+    // A pan redraws through the store's 'view' notice
+    if (result === 'in-view') this.canvas.applyView();
   }
 
   private flipPanel(which: 'outline' | 'side'): void {

@@ -32,12 +32,17 @@ The app opens on a start screen where you choose **Open chart file** or **New ch
 
 ## Architecture
 
-Flow~Charticus v5 follows a **Hexagonal Architecture (Ports & Adapters)** with zero runtime framework dependencies. The domain and application layers cannot import adapters or use browser APIs, which lint and a separate typecheck enforce:
+Flow~Charticus v5 follows a **Hexagonal Architecture (Ports & Adapters)** with zero runtime framework dependencies.
 
 - `src/domain/` — Pure TypeScript domain core (node type registry, geometry, recursive tree transforms, document codec, immutable commands, undo/redo history). Zero browser or DOM imports.
-- `src/application/` — Ports (interfaces), reactive `AppStore`, and pure pointer interaction finite-state machine (`InteractionFSM`).
-- `src/adapters/` — Concrete browser adapters (`FileSystemChartFiles`, `LocalPreferencesAdapter`, in-memory test doubles, SVG canvas with incremental drag updates, outline, breadcrumbs, inspector, accessible in-app modals).
-- `src/main.ts` — Thin composition root wiring adapters into `AppStore`.
+- `src/application/` — The reactive `AppStore`, the pure pointer interaction state machine, and the core's ports: `inbound-ports.ts` (what the store offers, grouped into queries, editing, navigation, viewport, notes, files, notifications and subscription) and `ports.ts` (what the store needs: chart files, ids and a confirmation question).
+- `src/adapters/ui-ports.ts` — Ports that only the user interface calls (dialogs, timers, reduced motion, full screen, preferences).
+- `src/adapters/ui/`, `storage/`, `browser/` — The SVG canvas, panels and dialogs; preferences and in-memory test doubles; file access and other browser APIs.
+- `src/main.ts` — The composition root, which creates the adapters and the node registry and hands them to the store and the app shell.
+
+Lint enforces that the domain and application layers do not import outwards, that the three adapter folders do not import one another, and that the only application modules adapters import are the ports and the interaction state machine, never the store. A separate typecheck keeps browser APIs out of the domain and application layers.
+
+The UI is not sealed off from the core behind ports alone. It also calls these directly: the interaction state machine, and pure domain helpers for drawing (geometry, note card placement, note fields, layer path keys, default Sym settings and the node registry it is given). The storage adapter uses the domain's parser for saved Sym settings.
 
 ## Where to Change Things
 

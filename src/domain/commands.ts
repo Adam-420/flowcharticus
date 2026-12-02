@@ -1,5 +1,5 @@
 import { findDropSpot } from './geometry.js';
-import { defaultNodeRegistry, type NodeTypeRegistry } from './node-registry.js';
+import type { NodeTypeRegistry } from './node-registry.js';
 import { noteStyleOf, PROCESS_FIELDS, processNotesOf, withNotes } from './notes.js';
 import {
   DEFAULT_LAYOUT,
@@ -810,7 +810,7 @@ export function executeCommand(
   doc: FlowDocument,
   command: DocumentCommand,
   ids: IdGenerator,
-  registry: NodeTypeRegistry = defaultNodeRegistry,
+  registry: NodeTypeRegistry,
 ): CommandResult {
   switch (command.type) {
     case 'SET_TITLE':

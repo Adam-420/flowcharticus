@@ -1,8 +1,9 @@
 import type {
+  AppearancePreferencesPort,
+  LayoutPreferencesPort,
   PanelPreferences,
-  PreferencesPort,
   ThemePreference,
-} from '../../application/ports.js';
+} from '../ui-ports.js';
 import type { LayoutSettings } from '../../domain/symmetric-layout.js';
 
 /** Options for configuring an InMemoryPreferencesAdapter instance in tests. */
@@ -11,8 +12,10 @@ export interface InMemoryPreferencesOptions {
   readonly theme?: ThemePreference | null;
 }
 
-/** Deterministic in-memory PreferencesPort implementation for tests. */
-export class InMemoryPreferencesAdapter implements PreferencesPort {
+/** Deterministic in-memory preferences implementation for tests. */
+export class InMemoryPreferencesAdapter
+  implements AppearancePreferencesPort, LayoutPreferencesPort
+{
   private panelPrefs: PanelPreferences;
   private theme: ThemePreference | null;
   private layout: LayoutSettings | null = null;

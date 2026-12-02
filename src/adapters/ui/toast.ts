@@ -1,5 +1,5 @@
-import type { ClockPort } from '../../application/ports.js';
-import type { AppStore } from '../../application/store.js';
+import type { SubscriptionPort } from '../../application/inbound-ports.js';
+import type { ClockPort } from '../ui-ports.js';
 
 export class ToastController {
   private readonly element: HTMLElement;
@@ -7,7 +7,7 @@ export class ToastController {
   private timerId: number | null = null;
   private readonly unsubscribe: () => void;
 
-  constructor(element: HTMLElement, store: AppStore, clock: ClockPort) {
+  constructor(element: HTMLElement, store: Pick<SubscriptionPort, 'onToast'>, clock: ClockPort) {
     this.element = element;
     this.clock = clock;
     this.unsubscribe = store.onToast((event) => {

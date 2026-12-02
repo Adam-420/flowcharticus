@@ -1,5 +1,5 @@
 import { hitTestLayer, screenToWorld, snapToGrid } from '../domain/geometry.js';
-import { defaultNodeRegistry, type NodeTypeRegistry } from '../domain/node-registry.js';
+import type { NodeTypeRegistry } from '../domain/node-registry.js';
 import { findNode } from '../domain/tree.js';
 import type { AppMode, Layer, Point, Selection, Viewport } from '../domain/types.js';
 
@@ -72,7 +72,7 @@ export interface InteractionContext {
   readonly view: Viewport;
   readonly rectOrigin: Point;
   readonly mode: AppMode;
-  readonly registry?: NodeTypeRegistry;
+  readonly registry: NodeTypeRegistry;
 }
 
 /** Return value of a pure interaction FSM transition. */
@@ -197,8 +197,7 @@ function moveDraggingNode(
   };
   effects.push({ type: 'previewNodePosition', nodeId: state.nodeId, pos: snappedPos });
 
-  const registry = context.registry ?? defaultNodeRegistry;
-  const hitNode = hitTestLayer(context.layer, world.x, world.y, state.nodeId, registry);
+  const hitNode = hitTestLayer(context.layer, world.x, world.y, state.nodeId, context.registry);
   const nextDropTargetId = hitNode ? hitNode.id : null;
 
   if (nextDropTargetId !== state.dropTargetId) {
@@ -230,8 +229,13 @@ function moveConnecting(
   context: InteractionContext,
 ): InteractionTransition {
   const cursorWorld = toWorld(client, context);
-  const registry = context.registry ?? defaultNodeRegistry;
-  const hitNode = hitTestLayer(context.layer, cursorWorld.x, cursorWorld.y, undefined, registry);
+  const hitNode = hitTestLayer(
+    context.layer,
+    cursorWorld.x,
+    cursorWorld.y,
+    undefined,
+    context.registry,
+  );
   const hoverNodeId = hitNode ? hitNode.id : null;
 
   return {
@@ -318,13 +322,12 @@ function handlePointerUp(
     }
     case 'connecting': {
       const cursorWorld = toWorld(client, context);
-      const registry = context.registry ?? defaultNodeRegistry;
       const hitNode = hitTestLayer(
         context.layer,
         cursorWorld.x,
         cursorWorld.y,
         undefined,
-        registry,
+        context.registry,
       );
       const targetId = hitNode ? hitNode.id : null;
 

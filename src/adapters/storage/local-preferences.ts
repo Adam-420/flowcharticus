@@ -1,9 +1,10 @@
-import type {
-  PanelPreferences,
-  PreferencesPort,
-  ThemePreference,
-} from '../../application/ports.js';
-import { THEMES } from '../../application/ports.js';
+import {
+  THEMES,
+  type AppearancePreferencesPort,
+  type LayoutPreferencesPort,
+  type PanelPreferences,
+  type ThemePreference,
+} from '../ui-ports.js';
 import { parseLayoutSettings, type LayoutSettings } from '../../domain/symmetric-layout.js';
 
 /** localStorage keys for panels, theme and Sym settings. */
@@ -19,17 +20,6 @@ export interface KeyValueStore {
   setItem(key: string, value: string): void;
 }
 
-function resolveBrowserLocalStorage(): KeyValueStore | null {
-  try {
-    if (typeof window !== 'undefined' && window.localStorage) {
-      return window.localStorage;
-    }
-  } catch {
-    return null;
-  }
-  return null;
-}
-
 function safeGetItem(store: KeyValueStore, key: string): string | null {
   try {
     return store.getItem(key);
@@ -39,12 +29,9 @@ function safeGetItem(store: KeyValueStore, key: string): string | null {
 }
 
 /** Browser localStorage adapter for UI preferences. Charts are never kept here. */
-export class LocalPreferencesAdapter implements PreferencesPort {
-  private readonly store: KeyValueStore | null;
-
-  constructor(store?: KeyValueStore | null) {
-    this.store = store !== undefined ? store : resolveBrowserLocalStorage();
-  }
+export class LocalPreferencesAdapter implements AppearancePreferencesPort, LayoutPreferencesPort {
+  /** Pass null when the browser offers no storage. */
+  constructor(private readonly store: KeyValueStore | null) {}
 
   /** Loads panel visibility preferences, defaulting safely to both panels open. */
   loadPanelPrefs(): PanelPreferences {

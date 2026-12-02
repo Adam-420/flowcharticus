@@ -1,14 +1,17 @@
-import type { PreferencesPort } from '../../application/ports.js';
-import type { AppStore, EditSession } from '../../application/store.js';
+import type { ChartQueries, EditSession, EditingPort } from '../../application/inbound-ports.js';
 import {
   DEFAULT_LAYOUT,
-  turnPositions,
   type LayoutSettings,
   type LayoutStyle,
 } from '../../domain/symmetric-layout.js';
+import type { LayoutPreferencesPort } from '../ui-ports.js';
 import { requireElement } from './dom-utils.js';
 
 const SLIDERS = ['across', 'along', 'ring', 'turn'] as const;
+
+/** What this needs of the application. */
+type SymPanelStore = Pick<ChartQueries, 'getState' | 'getCurrentLayer' | 'getTurnPositions'> &
+  Pick<EditingPort, 'beginEditSession'>;
 
 /**
  * The Sym panel. Every change is applied to the chart straight away, and everything done while
@@ -24,8 +27,8 @@ export class SymPanelController {
 
   constructor(
     private readonly doc: Document,
-    private readonly store: AppStore,
-    private readonly preferences: PreferencesPort,
+    private readonly store: SymPanelStore,
+    private readonly preferences: LayoutPreferencesPort,
     private readonly fitView: () => void,
   ) {
     this.button = requireElement<HTMLButtonElement>(doc, 'z-sym');
@@ -113,7 +116,7 @@ export class SymPanelController {
       row.hidden = (row.dataset.for === 'radial') !== (style === 'radial');
     }
 
-    const positions = turnPositions(this.store.getCurrentLayer().layer);
+    const positions = this.store.getTurnPositions();
     this.slider('turn').max = String(positions - 1);
     const turn = this.settings.turn % positions;
     for (const name of SLIDERS) {

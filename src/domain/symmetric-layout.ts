@@ -1,5 +1,5 @@
 import { snapToGrid } from './geometry.js';
-import { defaultNodeRegistry, type NodeTypeRegistry } from './node-registry.js';
+import type { NodeTypeRegistry } from './node-registry.js';
 import { startNode } from './spatial-navigation.js';
 import {
   LAYOUT_STYLES,
@@ -340,7 +340,7 @@ function radial(
 export function symmetricLayout(
   layer: Layer,
   style: LayoutStyle,
-  registry: NodeTypeRegistry = defaultNodeRegistry,
+  registry: NodeTypeRegistry,
   options: LayoutOptions = DEFAULT_LAYOUT,
 ): Positions {
   const result: Positions = new Map();

@@ -6,7 +6,7 @@ import type {
   FullscreenPort,
   MotionPreferencePort,
   ThemePreference,
-} from '../../src/application/ports.js';
+} from '../../src/adapters/ui-ports.js';
 import { AppStore } from '../../src/application/store.js';
 import { SequenceIdGenerator } from '../../src/adapters/browser/browser-ports.js';
 import {
@@ -25,10 +25,6 @@ class FakeClock implements ClockPort {
   private currentTime = 0;
   private nextId = 1;
   private readonly timers = new Map<number, { readonly fireAt: number; readonly fn: () => void }>();
-
-  now(): number {
-    return this.currentTime;
-  }
 
   setTimeout(fn: () => void, ms: number): number {
     const id = this.nextId;
@@ -61,7 +57,6 @@ interface TestHarness {
   readonly file: InMemoryChartFile;
   /** Starts the app and opens the chart file from the start screen. */
   readonly open: () => Promise<void>;
-  readonly ids: SequenceIdGenerator;
   readonly clock: FakeClock;
   readonly store: AppStore;
   readonly shell: AppShell;
@@ -151,15 +146,16 @@ function createHarness(
       fullscreenListener = listener;
     },
   };
-  const store = new AppStore({ files, ids });
+  const store = new AppStore({ files, ids, registry: defaultNodeRegistry });
   const shell = new AppShell({
     doc: document,
     store,
     preferences,
-    ids,
+    dialog: new BrowserDialogAdapter(document),
     clock,
     motion,
     fullscreen,
+    registry: defaultNodeRegistry,
   });
   const open = async () => {
     shell.start();
@@ -173,7 +169,6 @@ function createHarness(
     files,
     file,
     open,
-    ids,
     clock,
     store,
     shell,
@@ -535,7 +530,7 @@ describe('UI adapters integration (jsdom)', () => {
       store.setMode('edit');
       const id = store.getCurrentLayer().layer.nodes[0]!.id;
       store.select({ kind: 'node', id });
-      const steps = () => store.getState().history.undoStack.length;
+      const steps = () => store['history'].undoStack.length;
       const typeInto = (values: string[]) => {
         const field = queryRequired<HTMLTextAreaElement>('#f-label');
         field.focus();
@@ -575,7 +570,7 @@ describe('UI adapters integration (jsdom)', () => {
         createPointerEvent('pointerup', { clientX: at.clientX, clientY: at.clientY - 120 }),
       );
 
-      expect(store.getState().history.undoStack).toHaveLength(1);
+      expect(store['history'].undoStack).toHaveLength(1);
       store.undo();
       expect(store.getState().doc).toEqual(before);
     });
@@ -1197,7 +1192,11 @@ describe('UI adapters integration (jsdom)', () => {
       vi.useFakeTimers();
       const ids = new SequenceIdGenerator();
       const clock = new FakeClock();
-      const store = new AppStore({ files: new InMemoryChartFiles(), ids });
+      const store = new AppStore({
+        files: new InMemoryChartFiles(),
+        ids,
+        registry: defaultNodeRegistry,
+      });
 
       // BrowserDialogAdapter Enter, Escape, and backdrop paths
       const dialog = new BrowserDialogAdapter(document);
@@ -1446,6 +1445,7 @@ describe('Sym panel', () => {
     const store = new AppStore({
       files: new InMemoryChartFiles(),
       ids: new SequenceIdGenerator(),
+      registry: defaultNodeRegistry,
       initialDoc: createSeedDocument(new SequenceIdGenerator()),
     });
     const preferences = new InMemoryPreferencesAdapter();
@@ -1453,7 +1453,7 @@ describe('Sym panel', () => {
       doc: document,
       store,
       preferences,
-      ids: new SequenceIdGenerator(),
+      dialog: new BrowserDialogAdapter(document),
       clock: new FakeClock(),
       motion: { prefersReducedMotion: () => true },
       fullscreen: {
@@ -1462,7 +1462,8 @@ describe('Sym panel', () => {
         toggle: async () => undefined,
         onChange: () => undefined,
       },
-    } as unknown as ConstructorParameters<typeof AppShell>[0]);
+      registry: defaultNodeRegistry,
+    });
     const button = requireElement<HTMLButtonElement>(document, 'z-sym');
     const panel = requireElement<HTMLElement>(document, 'sym-panel');
     const choose = (style: string): void =>

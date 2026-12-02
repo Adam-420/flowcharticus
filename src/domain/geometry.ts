@@ -1,4 +1,4 @@
-import { defaultNodeRegistry, type NodeTypeRegistry } from './node-registry.js';
+import type { NodeTypeRegistry } from './node-registry.js';
 import type {
   EdgeGeometry,
   FlowNode,
@@ -28,7 +28,7 @@ export function snapToGrid(value: number, gridSize = 20): number {
 }
 
 /** Returns the half-width and half-height of a node using the provided registry. */
-export function halfSize(node: FlowNode, registry: NodeTypeRegistry = defaultNodeRegistry): Point {
+export function halfSize(node: FlowNode, registry: NodeTypeRegistry): Point {
   const { width, height } = registry.get(node.type).size;
   return { x: width / 2, y: height / 2 };
 }
@@ -38,7 +38,7 @@ export function boundaryPoint(
   node: FlowNode,
   targetX: number,
   targetY: number,
-  registry: NodeTypeRegistry = defaultNodeRegistry,
+  registry: NodeTypeRegistry,
 ): Point {
   return registry.get(node.type).boundaryPoint(node, targetX, targetY);
 }
@@ -73,7 +73,7 @@ export function edgeGeometry(
   from: FlowNode,
   to: FlowNode,
   hasReversePair: boolean,
-  registry: NodeTypeRegistry = defaultNodeRegistry,
+  registry: NodeTypeRegistry,
 ): EdgeGeometry {
   const dx = to.x - from.x;
   const dy = to.y - from.y;
@@ -135,8 +135,8 @@ export function hitTestLayer(
   layer: Layer,
   x: number,
   y: number,
-  skipNodeId?: string,
-  registry: NodeTypeRegistry = defaultNodeRegistry,
+  skipNodeId: string | undefined,
+  registry: NodeTypeRegistry,
 ): FlowNode | null {
   for (let index = layer.nodes.length - 1; index >= 0; index -= 1) {
     const node = layer.nodes[index];
@@ -172,7 +172,7 @@ export function findClearSpot(
   layer: Layer,
   centre: Point,
   nodeType: NodeTypeId,
-  registry: NodeTypeRegistry = defaultNodeRegistry,
+  registry: NodeTypeRegistry,
 ): Point {
   const { size } = registry.get(nodeType);
   const base = { x: snapToGrid(centre.x), y: snapToGrid(centre.y) };
@@ -205,7 +205,7 @@ export function findClearSpot(
 export function fitViewport(
   layer: Layer,
   viewportRect: Rect,
-  registry: NodeTypeRegistry = defaultNodeRegistry,
+  registry: NodeTypeRegistry,
 ): Viewport {
   if (layer.nodes.length === 0 || viewportRect.width < 10) {
     return {
@@ -289,7 +289,7 @@ export function ownerOffset(
   node: FlowNode,
   layer: Layer,
   textWidth: number,
-  registry: NodeTypeRegistry = defaultNodeRegistry,
+  registry: NodeTypeRegistry,
 ): number {
   const half = halfSize(node, registry).y;
   const below = half + (node.child === null ? 15 : 24);

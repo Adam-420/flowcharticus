@@ -39,7 +39,7 @@ function layer(ids: string, links: string, types: Record<string, NodeTypeId> = {
 }
 
 function expectNoOverlap(source: Layer, style: LayoutStyle): void {
-  const spots = symmetricLayout(source, style);
+  const spots = symmetricLayout(source, style, defaultNodeRegistry);
   source.nodes.forEach((a, index) => {
     for (const b of source.nodes.slice(index + 1)) {
       const first = defaultNodeRegistry.get(a.type).size;
@@ -57,7 +57,7 @@ describe('symmetricLayout', () => {
   const diamond = layer('s d a b e', 'sd da db ae be', { s: 'term', d: 'dec', e: 'term' });
 
   it('mirrors branches either side of the start going top down', () => {
-    const spots = symmetricLayout(diamond, 'top-down');
+    const spots = symmetricLayout(diamond, 'top-down', defaultNodeRegistry);
     const { x, y } = spots.get('s')!;
     expect(spots.get('d')!.x).toBe(x);
     expect(spots.get('e')!.x).toBe(x);
@@ -68,7 +68,7 @@ describe('symmetricLayout', () => {
   });
 
   it('turns the same shape sideways going left to right', () => {
-    const spots = symmetricLayout(diamond, 'left-right');
+    const spots = symmetricLayout(diamond, 'left-right', defaultNodeRegistry);
     const { x, y } = spots.get('s')!;
     expect(spots.get('e')!.y).toBe(y);
     expect(y - spots.get('a')!.y).toBe(spots.get('b')!.y - y);
@@ -77,7 +77,7 @@ describe('symmetricLayout', () => {
 
   it('surrounds the start in the radial style', () => {
     const star = layer('s a b c d', 'sa sb sc sd', { s: 'term' });
-    const spots = symmetricLayout(star, 'radial');
+    const spots = symmetricLayout(star, 'radial', defaultNodeRegistry);
     const centre = spots.get('s')!;
     const others = ['a', 'b', 'c', 'd'].map((id) => spots.get(id)!);
     expect(others.reduce((sum, spot) => sum + spot.x - centre.x, 0)).toBe(0);
@@ -86,7 +86,7 @@ describe('symmetricLayout', () => {
 
   it('keeps a connection that skips a tier clear of the step it passes', () => {
     const skip = layer('s d a e', 'sd da de ae');
-    const spots = symmetricLayout(skip, 'top-down');
+    const spots = symmetricLayout(skip, 'top-down', defaultNodeRegistry);
     expect(spots.get('a')!.x).not.toBe(spots.get('s')!.x);
   });
 
@@ -99,17 +99,17 @@ describe('symmetricLayout', () => {
 
   it.each(STYLES)('leaves the start in place and settles after one go (%s)', (style) => {
     const source = createSeedDocument(new SequenceIdGenerator()).root;
-    const once = symmetricLayout(source, style);
+    const once = symmetricLayout(source, style, defaultNodeRegistry);
     const arranged: Layer = {
       ...source,
       nodes: source.nodes.map((node) => ({ ...node, ...once.get(node.id)! })),
     };
-    expect(symmetricLayout(arranged, style)).toEqual(once);
+    expect(symmetricLayout(arranged, style, defaultNodeRegistry)).toEqual(once);
     expectNoOverlap(source, style);
   });
 
   it('returns nothing for an empty layer', () => {
-    expect(symmetricLayout({ nodes: [], edges: [] }, 'radial').size).toBe(0);
+    expect(symmetricLayout({ nodes: [], edges: [] }, 'radial', defaultNodeRegistry).size).toBe(0);
   });
 });
 
@@ -118,15 +118,25 @@ describe('ARRANGE_LAYER', () => {
 
   it('moves steps once, then reports no change', () => {
     const command = { type: 'ARRANGE_LAYER', path: [], style: 'top-down' } as const;
-    const first = executeCommand(createSeedDocument(new SequenceIdGenerator()), command, ids);
+    const first = executeCommand(
+      createSeedDocument(new SequenceIdGenerator()),
+      command,
+      ids,
+      defaultNodeRegistry,
+    );
     expect(first.changed).toBe(true);
-    expect(executeCommand(first.doc, command, ids).changed).toBe(false);
+    expect(executeCommand(first.doc, command, ids, defaultNodeRegistry).changed).toBe(false);
   });
 
   it('fails for a layer that does not exist', () => {
     const command = { type: 'ARRANGE_LAYER', path: ['no'], style: 'radial' } as const;
     expect(
-      executeCommand(createSeedDocument(new SequenceIdGenerator()), command, ids).error,
+      executeCommand(
+        createSeedDocument(new SequenceIdGenerator()),
+        command,
+        ids,
+        defaultNodeRegistry,
+      ).error,
     ).toBeDefined();
   });
 });
@@ -202,6 +212,7 @@ describe('layout adjustments', () => {
       doc,
       { type: 'ARRANGE_LAYER', path: [parent.id], style: 'top-down' },
       new SequenceIdGenerator(),
+      defaultNodeRegistry,
     );
     const [first, ...rest] = result.doc.root.nodes;
     expect(first!.child).not.toEqual(parent.child);
@@ -225,19 +236,24 @@ describe('saved layout settings', () => {
     createSeedDocument(ids),
     { type: 'ARRANGE_LAYER', path: [], style, options },
     ids,
+    defaultNodeRegistry,
   ).doc;
 
   it('are kept on the layer and survive saving and loading', () => {
     expect(arranged.root.layout).toEqual(settings);
-    const loaded = normalizeDocument(JSON.parse(serializeDocument(arranged)), ids);
+    const loaded = normalizeDocument(
+      JSON.parse(serializeDocument(arranged)),
+      ids,
+      defaultNodeRegistry,
+    );
     expect(loaded!.root.layout).toEqual(settings);
   });
 
   it('are absent from older charts, and dropped if unreadable', () => {
     const plain = createSeedDocument(ids);
-    expect(normalizeDocument(plain, ids)!.root).not.toHaveProperty('layout');
+    expect(normalizeDocument(plain, ids, defaultNodeRegistry)!.root).not.toHaveProperty('layout');
     const bad = { ...plain, root: { ...plain.root, layout: { style: 'nope' } } };
-    expect(normalizeDocument(bad, ids)!.root).not.toHaveProperty('layout');
+    expect(normalizeDocument(bad, ids, defaultNodeRegistry)!.root).not.toHaveProperty('layout');
   });
 
   it('survive later edits to the layer and to layers below it', () => {
@@ -252,11 +268,16 @@ describe('saved layout settings', () => {
       { type: 'ADD_NODE', path: [second!.id], nodeType: 'step', x: 0, y: 0 },
     ];
     for (const command of commands) {
-      const result = executeCommand(arranged, command, ids);
+      const result = executeCommand(arranged, command, ids, defaultNodeRegistry);
       expect(result.changed, command.type).toBe(true);
       expect(result.doc.root.layout, command.type).toEqual(settings);
     }
-    const wrapped = executeCommand(arranged, { type: 'WRAP_IN_PARENT_LAYER', title: 'Up' }, ids);
+    const wrapped = executeCommand(
+      arranged,
+      { type: 'WRAP_IN_PARENT_LAYER', title: 'Up' },
+      ids,
+      defaultNodeRegistry,
+    );
     expect(wrapped.doc.root.nodes[0]!.child!.layout).toEqual(settings);
   });
 });

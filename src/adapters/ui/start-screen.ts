@@ -1,5 +1,8 @@
-import type { AppStore, FileResult } from '../../application/store.js';
+import type { FileResult, FilesPort } from '../../application/inbound-ports.js';
 import { requireElement } from './dom-utils.js';
+
+/** What this needs of the application. */
+type StartScreenStore = Pick<FilesPort, 'canUseFiles' | 'openFile' | 'createFile'>;
 
 /** The opening screen: no chart is shown until the user opens or creates a chart file. */
 export class StartScreenController {
@@ -7,9 +10,9 @@ export class StartScreenController {
   private readonly errEl: HTMLElement;
   private readonly buttons: readonly HTMLButtonElement[];
   private readonly doc: Document;
-  private readonly store: AppStore;
+  private readonly store: StartScreenStore;
 
-  constructor(doc: Document, store: AppStore, onReady: () => void) {
+  constructor(doc: Document, store: StartScreenStore, onReady: () => void) {
     this.doc = doc;
     this.store = store;
     this.overlay = requireElement<HTMLElement>(doc, 'start');

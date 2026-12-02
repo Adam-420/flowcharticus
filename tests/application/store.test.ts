@@ -2,14 +2,16 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   FilePermissionError,
   type ConfirmDialogOptions,
-  type DialogPort,
+  type ConfirmPort,
   type IdGenerator,
 } from '../../src/application/ports.js';
 import {
   InMemoryChartFile,
   InMemoryChartFiles,
 } from '../../src/adapters/storage/memory-chart-files.js';
-import { AppStore, type StoreChangeTopic, type ToastEvent } from '../../src/application/store.js';
+import type { StoreChangeTopic, ToastEvent } from '../../src/application/inbound-ports.js';
+import { AppStore } from '../../src/application/store.js';
+import { defaultNodeRegistry } from '../../src/domain/node-registry.js';
 import type { FlowDocument, FlowNode, Layer, Point } from '../../src/domain/types.js';
 
 function createMockIds(start = 1): IdGenerator {
@@ -50,6 +52,7 @@ describe('AppStore', () => {
     const childLayer: Layer = { nodes: [makeNode('c1')], edges: [] };
     const doc = makeDoc([makeNode('p1', { child: childLayer })]);
     const store = new AppStore({
+      registry: defaultNodeRegistry,
       files: new InMemoryChartFiles(),
       ids: createMockIds(),
       initialDoc: doc,
@@ -70,6 +73,7 @@ describe('AppStore', () => {
   it('caches, updates, resets, and clears viewport views per layer', () => {
     const doc = makeDoc([makeNode('n1', { x: 200, y: 200 })]);
     const store = new AppStore({
+      registry: defaultNodeRegistry,
       files: new InMemoryChartFiles(),
       ids: createMockIds(),
       initialDoc: doc,
@@ -99,6 +103,7 @@ describe('AppStore', () => {
   it('dispatches commands, updates selection/tooltip/path consistently, and skips no-op changes', () => {
     const doc = makeDoc([makeNode('n1', { x: 100, y: 100 }), makeNode('n2', { x: 300, y: 100 })]);
     const store = new AppStore({
+      registry: defaultNodeRegistry,
       files: new InMemoryChartFiles(),
       ids: createMockIds(),
       initialDoc: doc,
@@ -110,10 +115,10 @@ describe('AppStore', () => {
     expect(store.getState().selection).toEqual({ kind: 'node', id: addRes.createdNodeId });
 
     // No-op MOVE_NODE does not push undo
-    const prevUndoCount = store.getState().history.undoStack.length;
+    const prevUndoCount = store['history'].undoStack.length;
     const noopRes = store.dispatch({ type: 'MOVE_NODE', path: [], nodeId: 'n1', x: 100, y: 100 });
     expect(noopRes.changed).toBe(false);
-    expect(store.getState().history.undoStack).toHaveLength(prevUndoCount);
+    expect(store['history'].undoStack).toHaveLength(prevUndoCount);
 
     // ADD_CONNECTED_NODE selects created node
     const connRes = store.dispatch({
@@ -156,6 +161,7 @@ describe('AppStore', () => {
     const child: Layer = { nodes: [makeNode('c1')], edges: [] };
     const doc = makeDoc([makeNode('p1', { child })]);
     const store = new AppStore({
+      registry: defaultNodeRegistry,
       files: new InMemoryChartFiles(),
       ids: createMockIds(),
       initialDoc: doc,
@@ -186,6 +192,7 @@ describe('AppStore', () => {
   it('makes one undo step of the changes in an edit session', () => {
     const doc = makeDoc([makeNode('n1', { label: 'Initial' })]);
     const store = new AppStore({
+      registry: defaultNodeRegistry,
       files: new InMemoryChartFiles(),
       ids: createMockIds(),
       initialDoc: doc,
@@ -197,7 +204,7 @@ describe('AppStore', () => {
     }
     session.end();
 
-    expect(store.getState().history.undoStack).toHaveLength(1);
+    expect(store['history'].undoStack).toHaveLength(1);
     expect(store.undo()).toBe(true);
     expect(store.getState().doc.root.nodes[0]?.label).toBe('Initial');
   });
@@ -205,6 +212,7 @@ describe('AppStore', () => {
   it('handles undo/redo, preserving or clearing views based on layerSignature and pruning invalid selection', () => {
     const doc = makeDoc([makeNode('n1', { label: 'One' })]);
     const store = new AppStore({
+      registry: defaultNodeRegistry,
       files: new InMemoryChartFiles(),
       ids: createMockIds(),
       initialDoc: doc,
@@ -244,6 +252,7 @@ describe('AppStore', () => {
       makeNode('n5', { label: 'BrokenLinker', link: ['missing'] }),
     ]);
     const store = new AppStore({
+      registry: defaultNodeRegistry,
       files: new InMemoryChartFiles(),
       ids: createMockIds(),
       initialDoc: doc,
@@ -294,6 +303,7 @@ describe('AppStore', () => {
   it('manages collapsed layers, tooltips, subscriptions, and non-overlapping spots', () => {
     const doc = makeDoc([makeNode('n1', { x: 120, y: 160 }), makeNode('n2', { x: 160, y: 160 })]);
     const store = new AppStore({
+      registry: defaultNodeRegistry,
       files: new InMemoryChartFiles(),
       ids: createMockIds(),
       initialDoc: doc,
@@ -343,17 +353,18 @@ describe('AppStore', () => {
       makeNode('n2', { link: ['n1'] }),
     ]);
     const store = new AppStore({
+      registry: defaultNodeRegistry,
       files: new InMemoryChartFiles(),
       ids: createMockIds(),
       initialDoc: doc,
     });
 
     // A session in which nothing changes does not push undo
-    const undoBefore = store.getState().history.undoStack.length;
+    const undoBefore = store['history'].undoStack.length;
     const session = store.beginEditSession();
     session.apply({ type: 'MOVE_NODE', path: [], nodeId: 'n1', x: 100, y: 100 });
     session.end();
-    expect(store.getState().history.undoStack).toHaveLength(undoBefore);
+    expect(store['history'].undoStack).toHaveLength(undoBefore);
 
     // Undo when currently inside a subflow that didn't exist in prior snapshot resets path to []
     store.dispatch({ type: 'ADD_NODE', path: [], nodeType: 'step', x: 300, y: 300 });
@@ -390,7 +401,7 @@ describe('AppStore', () => {
 describe('AppStore chart files', () => {
   function setup() {
     const files = new InMemoryChartFiles();
-    const store = new AppStore({ files, ids: createMockIds() });
+    const store = new AppStore({ registry: defaultNodeRegistry, files, ids: createMockIds() });
     const toasts: string[] = [];
     store.onToast((event) => toasts.push(event.message));
     return { files, store, toasts };
@@ -484,6 +495,7 @@ describe('AppStore chart files', () => {
   it('asks where to save a chart that has no file', async () => {
     const files = new InMemoryChartFiles();
     const store = new AppStore({
+      registry: defaultNodeRegistry,
       files,
       ids: createMockIds(100),
       initialDoc: makeDoc([makeNode('x')]),
@@ -614,6 +626,7 @@ describe('AppStore chart files', () => {
   it('copies, cuts and pastes steps in edit mode, keeping the clipboard across charts', async () => {
     const files = new InMemoryChartFiles();
     const store = new AppStore({
+      registry: defaultNodeRegistry,
       files,
       ids: createMockIds(100),
       initialDoc: makeDoc([makeNode('n1', { x: 200, y: 200 })]),
@@ -653,12 +666,13 @@ describe('AppStore rules', () => {
   const child: Layer = { nodes: [makeNode('c1')], edges: [] };
   const setup = (nodes: FlowNode[] = [makeNode('n1', { x: 200, y: 200 })]) =>
     new AppStore({
+      registry: defaultNodeRegistry,
       files: new InMemoryChartFiles(),
       ids: createMockIds(100),
       initialDoc: makeDoc(nodes),
     });
   const move = (x: number) => ({ type: 'MOVE_NODE', path: [], nodeId: 'n1', x, y: 200 }) as const;
-  const steps = (store: AppStore) => store.getState().history.undoStack.length;
+  const steps = (store: AppStore) => store['history'].undoStack.length;
 
   it('refuses every change to the chart in present mode', () => {
     const store = setup();
@@ -666,7 +680,8 @@ describe('AppStore rules', () => {
     store.dispatch(move(400));
     store.undo();
     store.setMode('present');
-    const { doc, history } = store.getState();
+    const { doc } = store.getState();
+    const history = store['history'];
 
     expect(store.dispatch(move(500))).toEqual({ doc, changed: false });
     expect(store.dispatch({ type: 'REPLACE_DOCUMENT', doc: makeDoc() }).changed).toBe(false);
@@ -675,7 +690,7 @@ describe('AppStore rules', () => {
     expect(store.undo()).toBe(false);
     expect(store.redo()).toBe(false);
     expect(store.getState().doc).toBe(doc);
-    expect(store.getState().history).toBe(history);
+    expect(store['history']).toBe(history);
   });
 
   it('starts a new undo step in a session after another change, and after it ends', () => {
@@ -713,7 +728,7 @@ describe('AppStore rules', () => {
 
   it('highlights the start of a chart opened while inside a sub-flow', async () => {
     const files = new InMemoryChartFiles();
-    const store = new AppStore({ files, ids: createMockIds() });
+    const store = new AppStore({ registry: defaultNodeRegistry, files, ids: createMockIds() });
     // Two copies of one chart share ids, as after Save as
     const doc = makeDoc([makeNode('a'), makeNode('b', { x: 400, child })]);
     files.nextOpen = new InMemoryChartFile('a.json', JSON.stringify(doc));
@@ -739,14 +754,17 @@ describe('AppStore rules', () => {
 
   it('asks before discarding only when something is unsaved', async () => {
     const asked: ConfirmDialogOptions[] = [];
-    const dialog: DialogPort = {
-      prompt: async () => null,
+    const dialog: ConfirmPort = {
       confirm: async (options) => {
         asked.push(options);
         return false;
       },
     };
-    const empty = new AppStore({ files: new InMemoryChartFiles(), ids: createMockIds() });
+    const empty = new AppStore({
+      registry: defaultNodeRegistry,
+      files: new InMemoryChartFiles(),
+      ids: createMockIds(),
+    });
     await expect(empty.confirmDiscard(dialog)).resolves.toBe(true);
     expect(asked).toHaveLength(0);
     await expect(setup().confirmDiscard(dialog)).resolves.toBe(false);
@@ -755,7 +773,7 @@ describe('AppStore rules', () => {
 
   it('opens the first chart ready to present, keeps the mode after, and edits a new one', async () => {
     const files = new InMemoryChartFiles();
-    const store = new AppStore({ files, ids: createMockIds() });
+    const store = new AppStore({ registry: defaultNodeRegistry, files, ids: createMockIds() });
     files.nextOpen = new InMemoryChartFile('a.json', JSON.stringify(makeDoc([makeNode('n1')])));
     await store.openFile();
     expect(store.getState().mode).toBe('present');

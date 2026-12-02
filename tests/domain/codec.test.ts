@@ -6,7 +6,7 @@ import {
   normalizeLayer,
   serializeDocument,
 } from '../../src/domain/codec.js';
-import { createDefaultNodeRegistry } from '../../src/domain/node-registry.js';
+import { createDefaultNodeRegistry, defaultNodeRegistry } from '../../src/domain/node-registry.js';
 import { countDeep, getLayerAt } from '../../src/domain/tree.js';
 import type { IdGenerator } from '../../src/domain/types.js';
 
@@ -25,12 +25,12 @@ describe('codec', () => {
   describe('normalizeLayer', () => {
     it('returns null for non-objects or layers without a nodes array', () => {
       const ids = createTestIds();
-      expect(normalizeLayer(null, ids)).toBeNull();
-      expect(normalizeLayer(undefined, ids)).toBeNull();
-      expect(normalizeLayer('invalid', ids)).toBeNull();
-      expect(normalizeLayer([], ids)).toBeNull();
-      expect(normalizeLayer({}, ids)).toBeNull();
-      expect(normalizeLayer({ nodes: 'not-array' }, ids)).toBeNull();
+      expect(normalizeLayer(null, ids, defaultNodeRegistry)).toBeNull();
+      expect(normalizeLayer(undefined, ids, defaultNodeRegistry)).toBeNull();
+      expect(normalizeLayer('invalid', ids, defaultNodeRegistry)).toBeNull();
+      expect(normalizeLayer([], ids, defaultNodeRegistry)).toBeNull();
+      expect(normalizeLayer({}, ids, defaultNodeRegistry)).toBeNull();
+      expect(normalizeLayer({ nodes: 'not-array' }, ids, defaultNodeRegistry)).toBeNull();
     });
 
     it('normalizes nodes, filters invalid entries, and always includes link', () => {
@@ -75,6 +75,7 @@ describe('codec', () => {
           ],
         },
         ids,
+        defaultNodeRegistry,
       );
 
       expect(layer).not.toBeNull();
@@ -134,7 +135,11 @@ describe('codec', () => {
     it('clones valid link arrays so external mutations do not leak', () => {
       const ids = createTestIds();
       const rawLink = ['n2', 'a2'];
-      const layer = normalizeLayer({ nodes: [{ id: 'n1', link: rawLink }] }, ids);
+      const layer = normalizeLayer(
+        { nodes: [{ id: 'n1', link: rawLink }] },
+        ids,
+        defaultNodeRegistry,
+      );
       rawLink.push('mutated');
       expect(layer?.nodes[0]?.link).toEqual(['n2', 'a2']);
     });
@@ -156,6 +161,7 @@ describe('codec', () => {
           ],
         },
         ids,
+        defaultNodeRegistry,
       );
 
       expect(layer?.edges).toEqual([
@@ -189,16 +195,24 @@ describe('codec', () => {
   describe('normalizeDocument', () => {
     it('returns null when root is invalid and defaults missing title', () => {
       const ids = createTestIds();
-      expect(normalizeDocument(null, ids)).toBeNull();
-      expect(normalizeDocument({ title: 'No root' }, ids)).toBeNull();
+      expect(normalizeDocument(null, ids, defaultNodeRegistry)).toBeNull();
+      expect(normalizeDocument({ title: 'No root' }, ids, defaultNodeRegistry)).toBeNull();
 
-      const untitled = normalizeDocument({ root: { nodes: [], edges: [] } }, ids);
+      const untitled = normalizeDocument(
+        { root: { nodes: [], edges: [] } },
+        ids,
+        defaultNodeRegistry,
+      );
       expect(untitled).toEqual({
         title: 'Untitled chart',
         root: { nodes: [], edges: [] },
       });
 
-      const emptyTitle = normalizeDocument({ title: '', root: { nodes: [], edges: [] } }, ids);
+      const emptyTitle = normalizeDocument(
+        { title: '', root: { nodes: [], edges: [] } },
+        ids,
+        defaultNodeRegistry,
+      );
       expect(emptyTitle?.title).toBe('Untitled chart');
     });
   });
@@ -287,7 +301,7 @@ describe('codec', () => {
       const pretty = serializeDocument(seed, 2);
       expect(pretty).toContain('\n  ');
 
-      const parsed = normalizeDocument(JSON.parse(pretty), createTestIds());
+      const parsed = normalizeDocument(JSON.parse(pretty), createTestIds(), defaultNodeRegistry);
       expect(parsed).toEqual(seed);
     });
   });
@@ -296,7 +310,7 @@ describe('codec', () => {
 describe('process model notes in a file', () => {
   const load = (extra: object) => {
     const raw = { title: 'T', root: { nodes: [{ id: 'a', ...extra }], edges: [] } };
-    return normalizeDocument(raw, { nextId: () => 'x' })!.root.nodes[0]!;
+    return normalizeDocument(raw, { nextId: () => 'x' }, defaultNodeRegistry)!.root.nodes[0]!;
   };
 
   it('keeps them, filling in missing headings', () => {

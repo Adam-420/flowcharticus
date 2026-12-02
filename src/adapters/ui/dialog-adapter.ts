@@ -1,11 +1,12 @@
+import type { ConfirmDialogOptions } from '../../application/ports.js';
 import type {
-  ConfirmDialogOptions,
-  DialogPort,
-  PromptDialogOptions,
-} from '../../application/ports.js';
-import type { AppStore } from '../../application/store.js';
-import { collectLayers, findNode, getLayerNames, pathKey } from '../../domain/tree.js';
+  ChartQueries,
+  EditingPort,
+  NotificationPort,
+} from '../../application/inbound-ports.js';
+import { pathKey } from '../../domain/tree.js';
 import type { LayerPath } from '../../domain/types.js';
+import type { DialogPort, PromptDialogOptions } from '../ui-ports.js';
 import { escapeHtml, requireElement } from './dom-utils.js';
 
 /** Accessible in-app modal adapter replacing blocking window.prompt/confirm. */
@@ -146,13 +147,21 @@ export class BrowserDialogAdapter implements DialogPort {
   }
 }
 
+/** What this needs of the application. */
+type LayerPickerStore = Pick<
+  ChartQueries,
+  'getState' | 'findStep' | 'getLayerNames' | 'getLayers'
+> &
+  Pick<EditingPort, 'dispatch'> &
+  Pick<NotificationPort, 'emitToast'>;
+
 export class LayerPickerController {
   private readonly overlay: HTMLElement;
   private readonly listEl: HTMLElement;
   private readonly queryInput: HTMLInputElement;
-  private readonly store: AppStore;
+  private readonly store: LayerPickerStore;
 
-  constructor(doc: Document, store: AppStore) {
+  constructor(doc: Document, store: LayerPickerStore) {
     this.store = store;
     this.overlay = requireElement<HTMLElement>(doc, 'pick');
     this.listEl = requireElement<HTMLElement>(doc, 'pick-list');
@@ -190,7 +199,7 @@ export class LayerPickerController {
         targetPath,
       });
       this.close();
-      const names = getLayerNames(this.store.getState().doc, targetPath);
+      const names = this.store.getLayerNames(targetPath);
       const targetLabel = names?.[names.length - 1] ?? 'Untitled';
       this.store.emitToast(`Linked to \u201c${targetLabel}\u201d`);
     });
@@ -205,14 +214,14 @@ export class LayerPickerController {
     if (state.mode !== 'edit' || state.selection?.kind !== 'node') {
       return;
     }
-    const node = findNode(this.store.getCurrentLayer().layer, state.selection.id);
+    const node = this.store.findStep(state.selection.id);
     if (!node) {
       return;
     }
 
     const hereKey = pathKey(state.path);
     const currentLinkKey = node.link ? pathKey(node.link) : null;
-    const entries = collectLayers(state.doc);
+    const entries = this.store.getLayers();
 
     this.listEl.innerHTML = entries
       .map((entry) => {

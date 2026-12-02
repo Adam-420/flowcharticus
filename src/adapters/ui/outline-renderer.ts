@@ -1,19 +1,24 @@
-import type { DialogPort } from '../../application/ports.js';
-import type { AppStore } from '../../application/store.js';
-import { findNode, getLayerAt, isSamePath } from '../../domain/tree.js';
+import type { ChartQueries, EditingPort, NavigationPort } from '../../application/inbound-ports.js';
+import { isSamePath } from '../../domain/tree.js';
 import type { Layer, LayerPath } from '../../domain/types.js';
+import type { DialogPort } from '../ui-ports.js';
 import { escapeHtml } from './dom-utils.js';
+
+/** What this needs of the application. */
+type OutlineStore = Pick<ChartQueries, 'getState' | 'getLayerName'> &
+  Pick<EditingPort, 'dispatch'> &
+  Pick<NavigationPort, 'toggleCollapsedLayer'>;
 
 export class OutlineRenderer {
   private readonly listEl: HTMLElement;
-  private readonly store: AppStore;
-  private readonly dialog: DialogPort;
+  private readonly store: OutlineStore;
+  private readonly dialog: Pick<DialogPort, 'prompt'>;
   private readonly onNavigate: (path: LayerPath) => void;
 
   constructor(
     listEl: HTMLElement,
-    store: AppStore,
-    dialog: DialogPort,
+    store: OutlineStore,
+    dialog: Pick<DialogPort, 'prompt'>,
     onNavigate: (path: LayerPath) => void,
   ) {
     this.listEl = listEl;
@@ -86,14 +91,8 @@ export class OutlineRenderer {
     const state = this.store.getState();
     if (state.mode !== 'edit') return;
 
-    let currentName = state.doc.title;
-    if (path.length > 0) {
-      const parentCtx = getLayerAt(state.doc, path.slice(0, -1));
-      const targetId = path[path.length - 1];
-      const node = parentCtx && targetId ? findNode(parentCtx.layer, targetId) : undefined;
-      if (!node) return;
-      currentName = node.label;
-    }
+    const currentName = this.store.getLayerName(path);
+    if (currentName === null) return;
 
     const nextName = await this.dialog.prompt({
       title: path.length > 0 ? 'Rename flowchart step / layer' : 'Rename root flowchart',

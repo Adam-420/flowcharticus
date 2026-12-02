@@ -1,5 +1,5 @@
 import { EMPTY_PROCESS_NOTES, PROCESS_FIELDS, withNotes } from './notes.js';
-import { defaultNodeRegistry, type NodeTypeRegistry } from './node-registry.js';
+import type { NodeTypeRegistry } from './node-registry.js';
 import { parseLayoutSettings } from './symmetric-layout.js';
 import type {
   FlowDocument,
@@ -103,7 +103,7 @@ function normalizeEdgeId(rawId: unknown, ids: IdGenerator): string {
 export function normalizeLayer(
   raw: unknown,
   ids: IdGenerator,
-  registry: NodeTypeRegistry = defaultNodeRegistry,
+  registry: NodeTypeRegistry,
 ): Layer | null {
   if (!isRecord(raw) || !Array.isArray(raw.nodes)) {
     return null;
@@ -147,7 +147,7 @@ export function normalizeLayer(
 export function normalizeDocument(
   raw: unknown,
   ids: IdGenerator,
-  registry: NodeTypeRegistry = defaultNodeRegistry,
+  registry: NodeTypeRegistry,
 ): FlowDocument | null {
   if (!isRecord(raw)) {
     return null;

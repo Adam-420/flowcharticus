@@ -1,10 +1,15 @@
-import type { AppStore, NoteCard } from '../../application/store.js';
+import type {
+  ChartQueries,
+  NoteCard,
+  NotesPort,
+  ViewportPort,
+} from '../../application/inbound-ports.js';
 import { createProcessSections } from './process-notes-view.js';
 import { findClearSpot, placeBeside, type ScreenBox } from '../../domain/card-placement.js';
-import { fitViewport, worldToScreen } from '../../domain/geometry.js';
-import { defaultNodeRegistry, type NodeTypeRegistry } from '../../domain/node-registry.js';
+import { worldToScreen } from '../../domain/geometry.js';
+import type { NodeTypeRegistry } from '../../domain/node-registry.js';
 import { hasNotes, noteStyleOf } from '../../domain/notes.js';
-import { findNode, isSamePath, pathKey } from '../../domain/tree.js';
+import { pathKey } from '../../domain/tree.js';
 import type { FlowNode, Point, Rect, Viewport } from '../../domain/types.js';
 
 const MARGIN = 4;
@@ -53,11 +58,16 @@ function fillCard(el: HTMLElement, node: FlowNode): void {
   );
 }
 
+/** What this needs of the application. */
+type TooltipStore = Pick<ChartQueries, 'getState' | 'getCurrentLayer' | 'findStep'> &
+  Pick<ViewportPort, 'getOrFitView' | 'setView' | 'fitWithin'> &
+  Pick<NotesPort, 'getOpenNotes' | 'closeNote' | 'setNoteOffset'>;
+
 /** Draws the note cards for the current layer and keeps them out of each other's way. */
 export class TooltipController {
   private readonly hostEl: HTMLElement;
   private readonly stageEl: HTMLElement;
-  private readonly store: AppStore;
+  private readonly store: TooltipStore;
   private readonly registry: NodeTypeRegistry;
   private readonly getViewportRect: () => Rect;
 
@@ -70,9 +80,9 @@ export class TooltipController {
   constructor(
     hostEl: HTMLElement,
     stageEl: HTMLElement,
-    store: AppStore,
+    store: TooltipStore,
     getViewportRect: () => Rect,
-    registry: NodeTypeRegistry = defaultNodeRegistry,
+    registry: NodeTypeRegistry,
   ) {
     this.hostEl = hostEl;
     this.stageEl = stageEl;
@@ -132,10 +142,9 @@ export class TooltipController {
   /** Creates, updates and removes card elements to match the store. */
   private syncCards(): void {
     const state = this.store.getState();
-    const { layer } = this.store.getCurrentLayer();
     const previous = new Map(this.shown.map((card) => [card.key, card.el]));
-    const wanted: { nodeId: string; note: NoteCard | null }[] = state.notes
-      .filter((note) => isSamePath(note.path, state.path))
+    const wanted: { nodeId: string; note: NoteCard | null }[] = this.store
+      .getOpenNotes()
       .map((note) => ({ nodeId: note.nodeId, note }));
     const preview = state.preview;
     if (preview && !wanted.some((item) => item.nodeId === preview)) {
@@ -144,7 +153,7 @@ export class TooltipController {
 
     this.shown = [];
     for (const { nodeId, note } of wanted) {
-      const node = findNode(layer, nodeId);
+      const node = this.store.findStep(nodeId);
       if (!node || !hasNotes(node)) continue;
       const key = `${pathKey(state.path)}/${nodeId}`;
       const el = previous.get(key) ?? createCard(node);
@@ -161,7 +170,6 @@ export class TooltipController {
   private makeRoom(): void {
     const stageW = this.stageEl.clientWidth;
     const cardW = Math.max(...this.shown.map((card) => card.el.offsetWidth));
-    const { layer } = this.store.getCurrentLayer();
     const layerKey = pathKey(this.store.getState().path);
     const before =
       this.refit?.layerKey === layerKey
@@ -171,11 +179,7 @@ export class TooltipController {
     for (let columns = 1; columns <= MAX_COLUMNS; columns++) {
       const width = stageW - columns * (cardW + 20);
       if (width < 200) return;
-      const applied = fitViewport(
-        layer,
-        { width, height: this.getViewportRect().height },
-        this.registry,
-      );
+      const applied = this.store.fitWithin({ width, height: this.getViewportRect().height });
       this.refit = { layerKey, before, applied };
       this.store.setView(applied);
       if (this.position().length === 0) return;
@@ -244,7 +248,7 @@ export class TooltipController {
       el.classList.add('dragging');
 
       const onMove = (moveEv: PointerEvent) => {
-        const node = findNode(this.store.getCurrentLayer().layer, nodeId);
+        const node = this.store.findStep(nodeId);
         if (!node) return;
         const maxLeft = this.stageEl.clientWidth - el.offsetWidth - MARGIN;
         const maxTop = this.stageEl.clientHeight - el.offsetHeight - MARGIN;

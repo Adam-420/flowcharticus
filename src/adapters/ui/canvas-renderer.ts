@@ -5,8 +5,14 @@ import {
   type InteractionEffect,
   type InteractionState,
 } from '../../application/interaction.js';
-import type { MotionPreferencePort } from '../../application/ports.js';
-import type { AppStore, EditSession } from '../../application/store.js';
+import type {
+  ChartQueries,
+  EditSession,
+  EditingPort,
+  NavigationPort,
+  NotesPort,
+  ViewportPort,
+} from '../../application/inbound-ports.js';
 import {
   boundaryPoint,
   edgeGeometry,
@@ -16,10 +22,10 @@ import {
   wrapText,
   zoomViewportAt,
 } from '../../domain/geometry.js';
-import { defaultNodeRegistry, type NodeTypeRegistry } from '../../domain/node-registry.js';
-import { findNode, getLayerNames } from '../../domain/tree.js';
+import type { NodeTypeRegistry } from '../../domain/node-registry.js';
 import { hasNotes, noteStyleOf } from '../../domain/notes.js';
 import type { FlowNode, Point, Rect, Viewport } from '../../domain/types.js';
+import type { MotionPreferencePort } from '../ui-ports.js';
 import { escapeHtml } from './dom-utils.js';
 import type { ToastController } from './toast.js';
 
@@ -41,9 +47,22 @@ export interface CanvasCallbacks {
   readonly onNodeClicked?: (nodeId: string) => void;
 }
 
+/** What this needs of the application. */
+type CanvasStore = Pick<
+  ChartQueries,
+  'getState' | 'getCurrentLayer' | 'findStep' | 'getLayerNames'
+> &
+  Pick<
+    EditingPort,
+    'beginEditSession' | 'dispatch' | 'addNodeAt' | 'addConnectedNode' | 'dropNodeInto'
+  > &
+  Pick<NavigationPort, 'select'> &
+  Pick<ViewportPort, 'getOrFitView' | 'setView' | 'resetCurrentView'> &
+  Pick<NotesPort, 'isNotePinned' | 'toggleNote' | 'previewNote'>;
+
 export class CanvasRenderer {
   private readonly svgEl: SVGSVGElement;
-  private readonly store: AppStore;
+  private readonly store: CanvasStore;
   private readonly toast: ToastController;
   private readonly motion: MotionPreferencePort;
   private readonly registry: NodeTypeRegistry;
@@ -55,11 +74,11 @@ export class CanvasRenderer {
 
   constructor(
     svgEl: SVGSVGElement,
-    store: AppStore,
+    store: CanvasStore,
     toast: ToastController,
     motion: MotionPreferencePort,
     callbacks: CanvasCallbacks,
-    registry: NodeTypeRegistry = defaultNodeRegistry,
+    registry: NodeTypeRegistry,
   ) {
     this.svgEl = svgEl;
     this.store = store;
@@ -220,8 +239,7 @@ export class CanvasRenderer {
   /** Updates the temporary connection line and target highlight without redrawing the canvas. */
   private previewConnection(fromNodeId: string, toPoint: Point, hoverNodeId: string | null): void {
     const world = this.svgEl.querySelector<SVGGElement>('#world');
-    const { layer } = this.store.getCurrentLayer();
-    const fromNode = findNode(layer, fromNodeId);
+    const fromNode = this.store.findStep(fromNodeId);
     if (!world || !fromNode) return;
 
     const start = boundaryPoint(fromNode, toPoint.x, toPoint.y, this.registry);
@@ -308,7 +326,7 @@ export class CanvasRenderer {
 
     if (node.link !== null) {
       const linkPos = spec.linkBadgePos(spec.size);
-      const names = getLayerNames(state.doc, node.link);
+      const names = this.store.getLayerNames(node.link);
       const tipText = names ? `Go to: ${names.join(' \u203a ')}` : 'Link target no longer exists';
       out += `<g class="lnk${names ? '' : ' bad'}" transform="translate(${linkPos.x} ${linkPos.y})"><title>${escapeHtml(tipText)}</title><circle r="10"/><text text-anchor="middle" y="1">\u2197</text></g>`;
     }

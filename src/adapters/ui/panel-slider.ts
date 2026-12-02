@@ -1,4 +1,4 @@
-import type { ClockPort } from '../../application/ports.js';
+import type { ClockPort } from '../ui-ports.js';
 
 export type PanelName = 'outline' | 'side';
 
