@@ -48,7 +48,41 @@
               <rect x="2" y="9" width="15" height="11" rx="2" />
             </svg>
           </button>
-          <span id="file-status" class="file-status" role="status"></span>
+          <button class="btn with-icon" id="new-file" type="button">
+            <svg
+              width="15"
+              height="15"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.5"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M3 1.5h6.5L13 5v9.5H3Z" />
+              <path d="M9.5 1.5V5H13" />
+              <path d="M8 7.5v4M6 9.5h4" />
+            </svg>
+            New
+          </button>
+          <button class="btn with-icon" id="open-file" type="button">
+            <svg
+              width="15"
+              height="15"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.5"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M1.5 13V3h4.5l1.5 2h7v8Z" />
+              <path d="M1.5 7h13" />
+            </svg>
+            Open file
+          </button>
           <button
             class="btn primary save"
             id="save"
@@ -72,7 +106,13 @@
             Save
             <kbd aria-hidden="true">Ctrl+S</kbd>
           </button>
-          <button class="btn with-icon" id="open-file" type="button">
+          <button
+            class="btn with-icon"
+            id="save-as"
+            type="button"
+            title="Save a copy under another name (Alt+Shift+S)"
+            aria-keyshortcuts="Alt+Shift+S"
+          >
             <svg
               width="15"
               height="15"
@@ -84,11 +124,13 @@
               stroke-linejoin="round"
               aria-hidden="true"
             >
-              <path d="M1.5 13V3h4.5l1.5 2h7v8Z" />
-              <path d="M1.5 7h13" />
+              <path d="M7 14H2V2h8.5L13 4.5V7" />
+              <path d="M4.5 2v3.5H10V2" />
+              <path d="M12 9.5v5M9.5 12h5" />
             </svg>
-            Open file
+            Save as <kbd aria-hidden="true">Alt+Shift+S</kbd>
           </button>
+          <span id="file-status" class="file-status" role="status"></span>
           <button
             class="btn with-icon edit-only"
             id="undo"
@@ -255,7 +297,6 @@
             <option value="midnight">Midnight</option>
             <option value="forest">Forest</option>
           </select>
-          <button class="btn" id="io" type="button">Import / export</button>
         </div>
       </header>
 
@@ -341,34 +382,6 @@
         <div class="dlg-actions">
           <button class="btn primary" id="start-open" type="button">Open chart file</button>
           <button class="btn" id="start-new" type="button">New chart file</button>
-        </div>
-      </div>
-    </div>
-
-    <!-- Import / export dialog -->
-    <div class="overlay" id="dlg" hidden>
-      <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-h">
-        <h2 id="dlg-h">Import and export</h2>
-        <p class="meta">
-          Copy or download this chart, or bring in another one. Importing or starting blank
-          disconnects the current file, so the next Save asks where to put the new chart.
-        </p>
-        <textarea id="dlg-text" rows="10" spellcheck="false" aria-label="Chart data"></textarea>
-        <p class="err" id="dlg-err" role="alert"></p>
-        <div class="dlg-actions">
-          <button class="btn primary" id="dlg-copy" type="button">Copy</button>
-          <button class="btn" id="dlg-download" type="button">Download JSON</button>
-          <button class="btn" id="dlg-load" type="button">Load from text</button>
-          <label class="btn" for="dlg-file">Import file</label>
-          <input
-            id="dlg-file"
-            type="file"
-            accept=".json,.txt,application/json,text/plain"
-            style="display: none"
-          />
-          <span class="grow"></span>
-          <button class="btn" id="dlg-blank" type="button">Start blank</button>
-          <button class="btn" id="dlg-close" type="button">Close</button>
         </div>
       </div>
     </div>
@@ -468,7 +481,11 @@
           <h3>Saving</h3>
           <ul>
             <li>Nothing is saved until you press Save or <kbd>Ctrl</kbd> + <kbd>S</kbd>.</li>
-            <li>Import / export copies, downloads or brings in a chart.</li>
+            <li>
+              Save as, or <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd>, saves a copy under
+              another name and carries on working in the copy.
+            </li>
+            <li>New creates a blank chart file; Open file switches to an existing one.</li>
           </ul>
         </div>
         <div class="dlg-actions">

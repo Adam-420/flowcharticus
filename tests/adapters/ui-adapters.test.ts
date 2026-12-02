@@ -2,9 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
-  ClipboardPort,
   ClockPort,
-  FileTransferPort,
   FullscreenPort,
   MotionPreferencePort,
   ThemePreference,
@@ -22,7 +20,6 @@ import { armConfirmButton, escapeHtml, requireElement } from '../../src/adapters
 import { ToastController } from '../../src/adapters/ui/toast.js';
 import { createSeedDocument, serializeDocument } from '../../src/domain/codec.js';
 import { defaultNodeRegistry } from '../../src/domain/node-registry.js';
-import type { FlowDocument } from '../../src/domain/types.js';
 
 class FakeClock implements ClockPort {
   private currentTime = 0;
@@ -58,15 +55,6 @@ class FakeClock implements ClockPort {
   }
 }
 
-interface MockClipboard extends ClipboardPort {
-  readonly copied: string[];
-  shouldSucceed: boolean;
-}
-
-interface MockFileTransfer extends FileTransferPort {
-  readonly downloads: Array<{ readonly filename: string; readonly content: string }>;
-}
-
 interface TestHarness {
   readonly preferences: InMemoryPreferencesAdapter;
   readonly files: InMemoryChartFiles;
@@ -75,8 +63,6 @@ interface TestHarness {
   readonly open: () => Promise<void>;
   readonly ids: SequenceIdGenerator;
   readonly clock: FakeClock;
-  readonly clipboard: MockClipboard;
-  readonly fileTransfer: MockFileTransfer;
   readonly store: AppStore;
   readonly shell: AppShell;
   readonly fullscreen: FullscreenPort;
@@ -149,20 +135,6 @@ function createHarness(
     ...(options.panelPrefs ? { panelPrefs: options.panelPrefs } : {}),
   });
   const clock = new FakeClock();
-  const clipboard: MockClipboard = {
-    copied: [],
-    shouldSucceed: true,
-    async copyText(text: string): Promise<boolean> {
-      this.copied.push(text);
-      return this.shouldSucceed;
-    },
-  };
-  const fileTransfer: MockFileTransfer = {
-    downloads: [],
-    downloadJson(filename: string, content: string): void {
-      this.downloads.push({ filename, content });
-    },
-  };
   const motion: MotionPreferencePort = {
     prefersReducedMotion: () => options.prefersReducedMotion ?? true,
   };
@@ -186,8 +158,6 @@ function createHarness(
     preferences,
     ids,
     clock,
-    clipboard,
-    fileTransfer,
     motion,
     fullscreen,
   });
@@ -205,8 +175,6 @@ function createHarness(
     open,
     ids,
     clock,
-    clipboard,
-    fileTransfer,
     store,
     shell,
     fullscreen,
@@ -796,119 +764,6 @@ describe('UI adapters integration (jsdom)', () => {
     });
   });
 
-  describe('7. Save/Load dialog', () => {
-    it('handles copy, download, valid JSON load, invalid JSON error, file import, and Start Blank', async () => {
-      const { open, store, clipboard, fileTransfer } = createHarness();
-      await open();
-
-      queryRequired<HTMLButtonElement>('#io').click();
-      const dlg = queryRequired<HTMLElement>('#dlg');
-      expect(dlg.hidden).toBe(false);
-
-      // Copy succeeds
-      queryRequired<HTMLButtonElement>('#dlg-copy').click();
-      await vi.waitFor(() => {
-        expect(clipboard.copied).toHaveLength(1);
-        expect(queryRequired('#toast').textContent).toBe('Copied');
-      });
-
-      // Copy blocked
-      clipboard.shouldSucceed = false;
-      queryRequired<HTMLButtonElement>('#dlg-copy').click();
-      await vi.waitFor(() => {
-        expect(queryRequired('#dlg-err').textContent).toContain('Copying was blocked');
-      });
-
-      // Download JSON
-      queryRequired<HTMLButtonElement>('#dlg-download').click();
-      expect(fileTransfer.downloads).toHaveLength(1);
-      expect(fileTransfer.downloads[0]?.filename).toBe(
-        'FlowCharticus_Example_sample_lifecycle.json',
-      );
-
-      // Invalid JSON error
-      const textarea = queryRequired<HTMLTextAreaElement>('#dlg-text');
-      textarea.value = '{not valid json';
-      queryRequired<HTMLButtonElement>('#dlg-load').click();
-      expect(queryRequired('#dlg-err').textContent).toContain('Invalid file');
-
-      // Load valid JSON
-      const customDoc: FlowDocument = {
-        title: 'Imported Chart',
-        root: {
-          nodes: [
-            {
-              id: 'x1',
-              type: 'term',
-              label: 'Begin',
-              x: 100,
-              y: 100,
-              who: '',
-              note: '',
-              child: null,
-              link: null,
-            },
-          ],
-          edges: [],
-        },
-      };
-      textarea.value = serializeDocument(customDoc);
-      queryRequired<HTMLButtonElement>('#dlg-load').click();
-      await vi.waitFor(() => {
-        expect(dlg.hidden).toBe(true);
-      });
-      expect(store.getState().doc.title).toBe('Imported Chart');
-
-      // Replacing the chart disconnected the file
-      expect(queryRequired('#file-status').textContent).toBe('Not saved to a file');
-      expect(document.querySelector('#dlg-example')).toBeNull();
-
-      // Start Blank asks before discarding the unsaved import
-      queryRequired<HTMLButtonElement>('#io').click();
-      queryRequired<HTMLButtonElement>('#dlg-blank').click();
-      expect(queryRequired('#modal-h').textContent).toBe('Discard unsaved changes?');
-      queryRequired<HTMLButtonElement>('#modal-cancel').click();
-      await Promise.resolve();
-      expect(store.getState().doc.title).toBe('Imported Chart');
-      queryRequired<HTMLButtonElement>('#dlg-blank').click();
-      queryRequired<HTMLButtonElement>('#modal-ok').click();
-      await vi.waitFor(() => {
-        expect(dlg.hidden).toBe(true);
-      });
-      expect(store.getState().doc.title).toBe('My lab process');
-      expect(store.getState().doc.root.nodes).toHaveLength(2);
-
-      // File import with confirm dialog
-      queryRequired<HTMLButtonElement>('#io').click();
-      const fileInput = queryRequired<HTMLInputElement>('#dlg-file');
-      const mockFile = {
-        name: 'imported.json',
-        text: async () => serializeDocument(customDoc),
-      } as unknown as File;
-      Object.defineProperty(fileInput, 'files', {
-        value: [mockFile],
-        configurable: true,
-      });
-      fileInput.dispatchEvent(new Event('change'));
-      await vi.waitFor(() => {
-        expect(queryRequired<HTMLElement>('#modal').hidden).toBe(false);
-      });
-      queryRequired<HTMLButtonElement>('#modal-ok').click();
-      await vi.waitFor(() => {
-        expect(store.getState().doc.title).toBe('Imported Chart');
-        expect(dlg.hidden).toBe(true);
-      });
-
-      // Close dialog via backdrop and Escape
-      queryRequired<HTMLButtonElement>('#io').click();
-      dlg.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-      expect(dlg.hidden).toBe(true);
-      queryRequired<HTMLButtonElement>('#io').click();
-      pressKey('Escape');
-      expect(dlg.hidden).toBe(true);
-    });
-  });
-
   describe('8. Panel toggles, theme toggle, keyboard shortcuts, tooltips, and BrowserDialogAdapter', () => {
     it('toggles panels, switches theme, handles keyboard shortcuts, renders/pins/drags/closes tooltips, and validates modals', async () => {
       const { open, store, preferences, clock } = createHarness();
@@ -1418,6 +1273,67 @@ describe('UI adapters integration (jsdom)', () => {
       expect(file.writes).toHaveLength(2);
     });
 
+    it('saves a copy with Save as or Alt+Shift+S', async () => {
+      const { open, file, files, store } = createHarness();
+      await open();
+      store.dispatch({ type: 'SET_TITLE', title: 'Copied title' });
+
+      const first = new InMemoryChartFile('first-copy.json');
+      files.nextNew = first;
+      queryRequired<HTMLButtonElement>('#save-as').click();
+      await vi.waitFor(() => {
+        expect(status()).toBe('first-copy.json \u00b7 Saved');
+      });
+      expect(first.content).toContain('Copied title');
+
+      const second = new InMemoryChartFile('second-copy.json');
+      files.nextNew = second;
+      document.body.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'S',
+          code: 'KeyS',
+          altKey: true,
+          shiftKey: true,
+          bubbles: true,
+        }),
+      );
+      await vi.waitFor(() => {
+        expect(status()).toBe('second-copy.json \u00b7 Saved');
+      });
+      expect(file.writes).toHaveLength(0);
+      expect(first.writes).toHaveLength(1);
+    });
+
+    it('creates a new chart with New, asking before unsaved changes are lost', async () => {
+      const { open, files, store } = createHarness();
+      await open();
+      store.dispatch({ type: 'SET_TITLE', title: 'Unsaved title' });
+      files.nextNew = new InMemoryChartFile('blank.json');
+      const newBtn = queryRequired<HTMLButtonElement>('#new-file');
+
+      newBtn.click();
+      queryRequired<HTMLButtonElement>('#modal-cancel').click();
+      await Promise.resolve();
+      expect(store.getState().doc.title).toBe('Unsaved title');
+
+      newBtn.click();
+      queryRequired<HTMLButtonElement>('#modal-ok').click();
+      await vi.waitFor(() => {
+        expect(status()).toBe('blank.json \u00b7 Saved');
+      });
+      expect(store.getState().doc.title).toBe('My lab process');
+      expect(store.getState().mode).toBe('edit');
+
+      const locked = new InMemoryChartFile('locked.json');
+      locked.failWrite = new Error('locked');
+      files.nextNew = locked;
+      newBtn.click();
+      await vi.waitFor(() => {
+        expect(queryRequired('#toast').textContent).toContain('Could not create the file');
+      });
+      expect(status()).toBe('blank.json \u00b7 Saved');
+    });
+
     it('asks before opening another file over unsaved changes', async () => {
       const { open, store, files } = createHarness();
       await open();
@@ -1478,8 +1394,6 @@ describe('Sym panel', () => {
       preferences,
       ids: new SequenceIdGenerator(),
       clock: new FakeClock(),
-      clipboard: { writeText: async () => true },
-      fileTransfer: { downloadFile: () => undefined, readFileText: async () => '' },
       motion: { prefersReducedMotion: () => true },
       fullscreen: {
         isSupported: () => false,

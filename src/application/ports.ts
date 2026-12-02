@@ -55,16 +55,6 @@ export interface FullscreenPort {
   onChange(listener: () => void): void;
 }
 
-/** Port for writing plain text to the system clipboard. */
-export interface ClipboardPort {
-  copyText(text: string): Promise<boolean>;
-}
-
-/** Port for triggering file downloads (e.g. JSON exports). */
-export interface FileTransferPort {
-  downloadJson(filename: string, content: string): void;
-}
-
 /** Options accepted by DialogPort.prompt. */
 export interface PromptDialogOptions {
   readonly title: string;

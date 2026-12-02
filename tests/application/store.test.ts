@@ -476,13 +476,13 @@ describe('AppStore chart files', () => {
     expect(store.getFileState()).toEqual({ name: 'new.json', unsaved: false });
   });
 
-  it('disconnects when the chart is replaced, so save asks for a new file', async () => {
-    const { files, store } = setup();
-    const original = chartFile('original.json', 'Original');
-    files.nextOpen = original;
-    await store.openFile();
-
-    store.replaceWithoutFile(makeDoc([makeNode('x')]));
+  it('asks where to save a chart that has no file', async () => {
+    const files = new InMemoryChartFiles();
+    const store = new AppStore({
+      files,
+      ids: createMockIds(100),
+      initialDoc: makeDoc([makeNode('x')]),
+    });
     expect(store.getFileState()).toEqual({ name: null, unsaved: true });
 
     files.nextNew = null;
@@ -492,8 +492,30 @@ describe('AppStore chart files', () => {
     files.nextNew = copy;
     await expect(store.save()).resolves.toEqual({ status: 'ok' });
     expect(savedTitle(copy)).toBe('Test Chart');
+    expect(store.getFileState()).toEqual({ name: 'copy.json', unsaved: false });
+  });
+
+  it('saves a copy under another name and carries on in the copy', async () => {
+    const { files, store, toasts } = setup();
+    await expect(store.saveAs()).resolves.toEqual({ status: 'cancelled' });
+    const original = chartFile('original.json', 'Original');
+    files.nextOpen = original;
+    await store.openFile();
+    store.dispatch(rename('Changed'));
+
+    files.nextNew = null;
+    await expect(store.saveAs()).resolves.toEqual({ status: 'cancelled' });
+    expect(store.getFileState()).toEqual({ name: 'original.json', unsaved: true });
+
+    const copy = new InMemoryChartFile('copy.json');
+    files.nextNew = copy;
+    await expect(store.saveAs()).resolves.toEqual({ status: 'ok' });
+    expect(toasts.at(-1)).toBe('Saved');
+    expect(savedTitle(copy)).toBe('Changed');
     expect(original.writes).toHaveLength(0);
     expect(store.getFileState()).toEqual({ name: 'copy.json', unsaved: false });
+    // The history belongs to the same chart, so it is kept
+    expect(store.undo()).toBe(true);
   });
 
   it('reports failed writes and keeps the chart marked unsaved', async () => {
@@ -561,16 +583,16 @@ describe('AppStore chart files', () => {
     expect(store.getFileState().unsaved).toBe(false);
   });
 
-  it('does not reconnect an old file when the chart is replaced during a save', async () => {
+  it('does not reconnect an old file when another is opened during a save', async () => {
     const { files, store } = setup();
     files.nextOpen = chartFile('lab.json', 'Lab');
     await store.openFile();
 
     const saving = store.save();
-    store.replaceWithoutFile(makeDoc([makeNode('x')]));
-    await saving;
+    files.nextOpen = chartFile('other.json', 'Other');
+    await Promise.all([saving, store.openFile()]);
 
-    expect(store.getFileState().name).toBeNull();
+    expect(store.getFileState().name).toBe('other.json');
   });
 
   it('opens only one file explorer at a time', async () => {
@@ -581,9 +603,10 @@ describe('AppStore chart files', () => {
     await expect(first).resolves.toEqual({ status: 'ok' });
   });
 
-  it('copies, cuts and pastes steps in edit mode, keeping the clipboard across charts', () => {
+  it('copies, cuts and pastes steps in edit mode, keeping the clipboard across charts', async () => {
+    const files = new InMemoryChartFiles();
     const store = new AppStore({
-      files: new InMemoryChartFiles(),
+      files,
       ids: createMockIds(100),
       initialDoc: makeDoc([makeNode('n1', { x: 200, y: 200 })]),
     });
@@ -610,7 +633,8 @@ describe('AppStore chart files', () => {
     store.undo();
     expect(store.getCurrentLayer().layer.nodes).toHaveLength(1);
 
-    store.replaceWithoutFile(makeDoc());
+    files.nextOpen = new InMemoryChartFile('empty.json', JSON.stringify(makeDoc()));
+    await store.openFile();
     expect(store.canPaste()).toBe(true);
     store.paste({ x: 0, y: 0 });
     expect(store.getCurrentLayer().layer.nodes.map((n) => n.label)).toEqual(['Node n1']);

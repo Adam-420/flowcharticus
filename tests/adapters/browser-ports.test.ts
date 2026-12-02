@@ -1,7 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  BrowserClipboardAdapter,
-  BrowserFileTransferAdapter,
   CryptoIdGenerator,
   MediaQueryMotionAdapter,
   SequenceIdGenerator,
@@ -102,34 +100,8 @@ describe('SystemClock', () => {
   });
 });
 
-describe('BrowserClipboardAdapter', () => {
-  it('copies text via navigator.clipboard.writeText and returns true', async () => {
-    const writeText = vi.fn().mockResolvedValue(undefined);
-    vi.stubGlobal('navigator', { clipboard: { writeText } });
-
-    const clipboard = new BrowserClipboardAdapter();
-    await expect(clipboard.copyText('hello world')).resolves.toBe(true);
-    expect(writeText).toHaveBeenCalledWith('hello world');
-  });
-
-  it('returns false when navigator.clipboard.writeText rejects', async () => {
-    const writeText = vi.fn().mockRejectedValue(new Error('Permission denied'));
-    vi.stubGlobal('navigator', { clipboard: { writeText } });
-
-    const clipboard = new BrowserClipboardAdapter();
-    await expect(clipboard.copyText('hello')).resolves.toBe(false);
-  });
-
-  it('returns false safely when navigator or clipboard API is unavailable', async () => {
-    vi.stubGlobal('navigator', undefined);
-
-    const clipboard = new BrowserClipboardAdapter();
-    await expect(clipboard.copyText('hello')).resolves.toBe(false);
-  });
-});
-
-describe('BrowserFileTransferAdapter', () => {
-  it('sanitizes export filenames into FlowCharticus_<title>.json', () => {
+describe('sanitizeFileName', () => {
+  it('sanitizes filenames into FlowCharticus_<title>.json', () => {
     expect(sanitizeFileName('Example: sample lifecycle')).toBe(
       'FlowCharticus_Example_sample_lifecycle.json',
     );
@@ -137,49 +109,6 @@ describe('BrowserFileTransferAdapter', () => {
     expect(sanitizeFileName('   ///   ')).toBe('FlowCharticus_Flowchart.json');
     expect(sanitizeFileName('FlowCharticus_My_Chart.json')).toBe('FlowCharticus_My_Chart.json');
     expect(sanitizeFileName('a'.repeat(100))).toBe(`FlowCharticus_${'a'.repeat(70)}.json`);
-  });
-
-  it('creates Blob, ObjectURL, triggers anchor download click, removes anchor, and revokes URL', () => {
-    vi.useFakeTimers();
-
-    const anchor = {
-      href: '',
-      download: '',
-      click: vi.fn(),
-      remove: vi.fn(),
-    };
-    const appendChild = vi.fn();
-    const createElement = vi.fn().mockReturnValue(anchor);
-    const createObjectURL = vi.fn().mockReturnValue('blob:flowchart-1');
-    const revokeObjectURL = vi.fn();
-
-    vi.stubGlobal('document', {
-      createElement,
-      body: { appendChild },
-    });
-    vi.stubGlobal('URL', {
-      createObjectURL,
-      revokeObjectURL,
-    });
-
-    const transfer = new BrowserFileTransferAdapter();
-    transfer.downloadJson('Lab Process: v1', '{"title":"Lab Process: v1"}');
-
-    expect(createObjectURL).toHaveBeenCalledTimes(1);
-    const blobArg = createObjectURL.mock.calls[0]?.[0];
-    expect(blobArg).toBeInstanceOf(Blob);
-    expect((blobArg as Blob).type).toBe('application/json');
-
-    expect(createElement).toHaveBeenCalledWith('a');
-    expect(anchor.href).toBe('blob:flowchart-1');
-    expect(anchor.download).toBe('FlowCharticus_Lab_Process_v1.json');
-    expect(appendChild).toHaveBeenCalledWith(anchor);
-    expect(anchor.click).toHaveBeenCalledTimes(1);
-    expect(anchor.remove).toHaveBeenCalledTimes(1);
-    expect(revokeObjectURL).not.toHaveBeenCalled();
-
-    vi.advanceTimersByTime(1000);
-    expect(revokeObjectURL).toHaveBeenCalledWith('blob:flowchart-1');
   });
 });
 

@@ -293,7 +293,7 @@ html[data-sliding-side][data-side='off'] .side {
   display: flex;
   flex: none;
   flex-direction: column;
-  align-items: flex-end;
+  align-items: flex-start;
   width: 190px;
   font: 400 11px/1.4 var(--mono);
   color: var(--muted);
@@ -914,8 +914,7 @@ html[data-side='off'] .edge-tgl.right svg {
 }
 .side input,
 .side textarea,
-.side select,
-.dialog textarea {
+.side select {
   width: 100%;
   border: 1px solid var(--line-strong);
   border-radius: 7px;
@@ -1303,10 +1302,6 @@ html[data-side='off'] .edge-tgl.right svg {
 }
 .dialog h2 {
   font-size: 18px;
-}
-.dialog textarea {
-  font: 400 12px/1.4 var(--mono);
-  resize: vertical;
 }
 .dlg-actions {
   display: flex;

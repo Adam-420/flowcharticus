@@ -1,15 +1,11 @@
 import type {
-  ClipboardPort,
   ConfirmDialogOptions,
   DialogPort,
-  FileTransferPort,
   PromptDialogOptions,
 } from '../../application/ports.js';
 import type { AppStore } from '../../application/store.js';
-import { createBlankDocument, normalizeDocument, serializeDocument } from '../../domain/codec.js';
-import { sanitizeFileName } from '../../domain/file-name.js';
 import { collectLayers, findNode, getLayerNames, pathKey } from '../../domain/tree.js';
-import type { FlowDocument, IdGenerator, LayerPath } from '../../domain/types.js';
+import type { LayerPath } from '../../domain/types.js';
 import { escapeHtml, requireElement } from './dom-utils.js';
 
 /** Accessible in-app modal adapter replacing blocking window.prompt/confirm. */
@@ -161,130 +157,6 @@ export async function confirmDiscard(store: AppStore, dialog: DialogPort): Promi
     confirmLabel: 'Discard',
     danger: true,
   });
-}
-
-export interface SaveLoadDialogDeps {
-  readonly doc: Document;
-  readonly store: AppStore;
-  readonly ids: IdGenerator;
-  readonly clipboard: ClipboardPort;
-  readonly fileTransfer: FileTransferPort;
-  readonly dialog: DialogPort;
-  readonly onFitView: () => void;
-}
-
-export class SaveLoadDialogController {
-  private readonly overlay: HTMLElement;
-  private readonly textarea: HTMLTextAreaElement;
-  private readonly errEl: HTMLElement;
-  private readonly ioBtn: HTMLElement;
-  private readonly deps: SaveLoadDialogDeps;
-
-  constructor(deps: SaveLoadDialogDeps) {
-    this.deps = deps;
-    this.overlay = requireElement<HTMLElement>(deps.doc, 'dlg');
-    this.textarea = requireElement<HTMLTextAreaElement>(deps.doc, 'dlg-text');
-    this.errEl = requireElement<HTMLElement>(deps.doc, 'dlg-err');
-    this.ioBtn = requireElement<HTMLElement>(deps.doc, 'io');
-    this.bindEvents();
-  }
-
-  isOpen(): boolean {
-    return !this.overlay.hidden;
-  }
-
-  open(): void {
-    this.textarea.value = serializeDocument(this.deps.store.getState().doc, 1);
-    this.errEl.textContent = '';
-    this.overlay.hidden = false;
-    this.textarea.focus();
-  }
-
-  close(): void {
-    this.overlay.hidden = true;
-    this.ioBtn.focus();
-  }
-
-  private bindEvents(): void {
-    const { doc, store, ids, clipboard, fileTransfer, dialog, onFitView } = this.deps;
-
-    const replaceChart = (chart: FlowDocument) => {
-      store.replaceWithoutFile(chart);
-      onFitView();
-      this.close();
-    };
-
-    this.ioBtn.addEventListener('click', () => this.open());
-    requireElement(doc, 'dlg-close').addEventListener('click', () => this.close());
-    this.overlay.addEventListener('click', (event) => {
-      if (event.target === this.overlay) {
-        this.close();
-      }
-    });
-
-    requireElement(doc, 'dlg-copy').addEventListener('click', async () => {
-      this.textarea.select();
-      const ok = await clipboard.copyText(this.textarea.value);
-      if (ok) {
-        this.errEl.textContent = '';
-        store.emitToast('Copied');
-      } else {
-        this.errEl.textContent = 'Copying was blocked. The text is selected, so press Ctrl+C.';
-      }
-    });
-
-    requireElement(doc, 'dlg-download').addEventListener('click', () => {
-      const currentDoc = store.getState().doc;
-      fileTransfer.downloadJson(
-        sanitizeFileName(currentDoc.title),
-        serializeDocument(currentDoc, 2),
-      );
-    });
-
-    requireElement(doc, 'dlg-load').addEventListener('click', async () => {
-      let imported: FlowDocument | null;
-      try {
-        imported = normalizeDocument(JSON.parse(this.textarea.value), ids);
-      } catch {
-        imported = null;
-      }
-      if (!imported) {
-        this.errEl.textContent = 'Invalid file. Load a flowchart document.';
-        return;
-      }
-      if (await confirmDiscard(store, dialog)) {
-        replaceChart(imported);
-      }
-    });
-
-    const fileInput = requireElement<HTMLInputElement>(doc, 'dlg-file');
-    fileInput.addEventListener('change', async () => {
-      const file = fileInput.files?.[0];
-      if (!file) {
-        return;
-      }
-      try {
-        const raw: unknown = JSON.parse(await file.text());
-        const imported = normalizeDocument(raw, ids);
-        if (!imported) {
-          throw new Error('Unsupported chart format');
-        }
-        if (await confirmDiscard(store, dialog)) {
-          replaceChart(imported);
-        }
-      } catch (err: unknown) {
-        this.errEl.textContent = err instanceof Error ? err.message : 'Import failed';
-      } finally {
-        fileInput.value = '';
-      }
-    });
-
-    requireElement(doc, 'dlg-blank').addEventListener('click', async () => {
-      if (await confirmDiscard(store, dialog)) {
-        replaceChart(createBlankDocument(ids));
-      }
-    });
-  }
 }
 
 export class LayerPickerController {

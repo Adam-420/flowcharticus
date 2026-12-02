@@ -1,7 +1,5 @@
 import './adapters/ui/styles.css';
 import {
-  BrowserClipboardAdapter,
-  BrowserFileTransferAdapter,
   BrowserFullscreenAdapter,
   CryptoIdGenerator,
   MediaQueryMotionAdapter,
@@ -21,8 +19,6 @@ const ids = new CryptoIdGenerator();
 const clock = new SystemClock();
 const preferences = new LocalPreferencesAdapter();
 const files = new FileSystemChartFiles(window as FilePickerHost);
-const clipboard = new BrowserClipboardAdapter();
-const fileTransfer = new BrowserFileTransferAdapter();
 const motion = new MediaQueryMotionAdapter();
 const fullscreen = new BrowserFullscreenAdapter(document);
 
@@ -38,8 +34,6 @@ const shell = new AppShell({
   preferences,
   ids,
   clock,
-  clipboard,
-  fileTransfer,
   motion,
   fullscreen,
   registry: defaultNodeRegistry,

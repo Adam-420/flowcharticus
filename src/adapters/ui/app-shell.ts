@@ -1,7 +1,5 @@
 import type {
-  ClipboardPort,
   ClockPort,
-  FileTransferPort,
   FullscreenPort,
   MotionPreferencePort,
   PreferencesPort,
@@ -17,12 +15,7 @@ import { findNode } from '../../domain/tree.js';
 import type { AppMode, IdGenerator, LayerPath, NodeTypeId, Point } from '../../domain/types.js';
 import { CanvasRenderer } from './canvas-renderer.js';
 import { CrumbsRenderer } from './crumbs-renderer.js';
-import {
-  BrowserDialogAdapter,
-  LayerPickerController,
-  SaveLoadDialogController,
-  confirmDiscard,
-} from './dialog-adapter.js';
+import { BrowserDialogAdapter, LayerPickerController, confirmDiscard } from './dialog-adapter.js';
 import { escapeHtml, requireElement } from './dom-utils.js';
 import { HelpDialogController } from './help-dialog.js';
 import { OutlineRenderer } from './outline-renderer.js';
@@ -46,8 +39,6 @@ export interface AppShellDeps {
   readonly preferences: PreferencesPort;
   readonly ids: IdGenerator;
   readonly clock: ClockPort;
-  readonly clipboard: ClipboardPort;
-  readonly fileTransfer: FileTransferPort;
   readonly motion: MotionPreferencePort;
   readonly fullscreen: FullscreenPort;
   readonly registry?: NodeTypeRegistry;
@@ -67,7 +58,6 @@ export class AppShell {
   private readonly crumbs: CrumbsRenderer;
   private readonly side: SideRenderer;
   private readonly tooltip: TooltipController;
-  private readonly saveLoadDialog: SaveLoadDialogController;
   private readonly layerPicker: LayerPickerController;
   private readonly startScreen: StartScreenController;
   private readonly slider: PanelSlider;
@@ -160,16 +150,6 @@ export class AppShell {
       },
       this.registry,
     );
-
-    this.saveLoadDialog = new SaveLoadDialogController({
-      doc: this.doc,
-      store: this.store,
-      ids: deps.ids,
-      clipboard: deps.clipboard,
-      fileTransfer: deps.fileTransfer,
-      dialog: this.dialog,
-      onFitView: () => this.canvas.fitCurrentView(),
-    });
 
     this.startScreen = new StartScreenController(this.doc, this.store, (created) => {
       // A new blank chart is for editing; an existing one opens ready to present
@@ -456,6 +436,8 @@ export class AppShell {
     });
 
     requireElement(this.doc, 'save').addEventListener('click', () => void this.store.save());
+    requireElement(this.doc, 'save-as').addEventListener('click', () => void this.store.saveAs());
+    requireElement(this.doc, 'new-file').addEventListener('click', () => void this.createAnother());
     requireElement(this.doc, 'open-file').addEventListener('click', () => void this.openAnother());
 
     window.addEventListener('beforeunload', (event) => {
@@ -505,6 +487,13 @@ export class AppShell {
 
       if (this.startScreen.isOpen()) return;
 
+      // Not Ctrl+Shift+S, which Edge keeps for its screen capture
+      if (event.altKey && event.shiftKey && !event.ctrlKey && event.code === 'KeyS') {
+        event.preventDefault();
+        if (!event.repeat && !this.dialog.isOpen()) void this.store.saveAs();
+        return;
+      }
+
       if (this.help.isOpen()) {
         if (event.key === 'Escape') this.help.close();
         return;
@@ -512,10 +501,6 @@ export class AppShell {
 
       if (this.dialog.isOpen()) {
         if (event.key === 'Escape') this.dialog.closeIfOpen();
-        return;
-      }
-      if (this.saveLoadDialog.isOpen()) {
-        if (event.key === 'Escape') this.saveLoadDialog.close();
         return;
       }
       if (this.layerPicker.isOpen()) {
@@ -642,6 +627,18 @@ export class AppShell {
     if (!(await confirmDiscard(this.store, this.dialog))) return;
     const result = await this.store.openFile();
     if (result.status === 'ok') {
+      this.fitNextFrame();
+    } else if (result.status === 'failed') {
+      this.store.emitToast(result.error, 9000);
+    }
+  }
+
+  private async createAnother(): Promise<void> {
+    if (!(await confirmDiscard(this.store, this.dialog))) return;
+    const result = await this.store.createFile();
+    if (result.status === 'ok') {
+      // A blank chart is for editing, as it is from the start screen
+      this.store.setMode('edit');
       this.fitNextFrame();
     } else if (result.status === 'failed') {
       this.store.emitToast(result.error, 9000);

@@ -1,16 +1,12 @@
 import type {
-  ClipboardPort,
   ClockPort,
-  FileTransferPort,
   FullscreenPort,
   IdGenerator,
   MotionPreferencePort,
 } from '../../application/ports.js';
-import { sanitizeFileName } from '../../domain/file-name.js';
 
 const BASE36_ALPHABET = '0123456789abcdefghijklmnopqrstuvwxyz';
 const ID_TOKEN_LENGTH = 8;
-const REVOKE_DELAY_MS = 1000;
 
 function generateCryptoToken(cryptoSource: Crypto): string {
   const bytes = new Uint8Array(ID_TOKEN_LENGTH);
@@ -80,58 +76,6 @@ export class SystemClock implements ClockPort {
   /** Cancels a scheduled timeout using globalThis.clearTimeout. */
   clearTimeout(id: number): void {
     globalThis.clearTimeout(id);
-  }
-}
-
-/** ClipboardPort implementation backed by navigator.clipboard.writeText. */
-export class BrowserClipboardAdapter implements ClipboardPort {
-  /** Attempts to write text to the system clipboard, resolving false on failure. */
-  async copyText(text: string): Promise<boolean> {
-    if (typeof navigator === 'undefined') {
-      return false;
-    }
-    const clipboard = navigator.clipboard;
-    if (!clipboard || typeof clipboard.writeText !== 'function') {
-      return false;
-    }
-
-    try {
-      await clipboard.writeText(text);
-      return true;
-    } catch {
-      return false;
-    }
-  }
-}
-
-/** FileTransferPort implementation that triggers JSON file downloads via Blob + anchor. */
-export class BrowserFileTransferAdapter implements FileTransferPort {
-  /** Triggers a browser download for the given JSON content and sanitized filename. */
-  downloadJson(filename: string, content: string): void {
-    if (
-      typeof document === 'undefined' ||
-      !document.body ||
-      typeof URL === 'undefined' ||
-      typeof Blob === 'undefined'
-    ) {
-      return;
-    }
-
-    const blob = new Blob([content], { type: 'application/json' });
-    const objectUrl = URL.createObjectURL(blob);
-    const anchor = document.createElement('a');
-    anchor.href = objectUrl;
-    anchor.download = sanitizeFileName(filename);
-
-    document.body.appendChild(anchor);
-    try {
-      anchor.click();
-    } finally {
-      anchor.remove();
-      globalThis.setTimeout(() => {
-        URL.revokeObjectURL(objectUrl);
-      }, REVOKE_DELAY_MS);
-    }
   }
 }
 

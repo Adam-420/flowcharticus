@@ -242,11 +242,15 @@ export class AppStore {
     if (!this.chartLoaded) {
       return { status: 'cancelled' };
     }
-    const result =
+    return this.report(
       this.file === null
         ? await this.saveAsNewFile()
-        : await this.writeChart(this.file, this.chartGeneration);
+        : await this.writeChart(this.file, this.chartGeneration),
+    );
+  }
 
+  /** Tells the user how a save went. */
+  private report(result: FileResult): FileResult {
     if (result.status === 'failed') {
       this.emitToast(result.error, SAVE_ERROR_DURATION_MS);
     } else if (result.status === 'ok') {
@@ -255,14 +259,12 @@ export class AppStore {
     return result;
   }
 
-  /** Replaces the chart with one that has no file, so the next save cannot overwrite one. */
-  replaceWithoutFile(doc: FlowDocument): void {
-    this.chartGeneration += 1;
-    this.file = null;
-    this.savedContent = null;
-    this.chartLoaded = true;
-    this.dispatch({ type: 'REPLACE_DOCUMENT', doc });
-    this.notify(['file']);
+  /** Writes the chart to a file the user picks, and carries on working in that one. */
+  async saveAs(): Promise<FileResult> {
+    if (!this.chartLoaded) {
+      return { status: 'cancelled' };
+    }
+    return this.report(await this.saveAsNewFile());
   }
 
   /** Returns a readonly snapshot of the current application state. */
