@@ -10,6 +10,8 @@ import type { AppStore } from '../../application/store.js';
 import {
   boundaryPoint,
   edgeGeometry,
+  ownerOffset,
+  STACK_OFFSETS,
   screenToWorld,
   snapToGrid,
   wrapText,
@@ -271,8 +273,9 @@ export class CanvasRenderer {
 
     if (hasChild) {
       const shapeMarkup = spec.renderShapeSvg(spec.size);
-      out += `<g class="stack" transform="translate(10 10)">${shapeMarkup}</g>`;
-      out += `<g class="stack" transform="translate(5 5)">${shapeMarkup}</g>`;
+      for (const offset of STACK_OFFSETS) {
+        out += `<g class="stack" transform="translate(${offset} ${offset})">${shapeMarkup}</g>`;
+      }
     }
 
     out += `<g class="shape">${spec.renderShapeSvg(spec.size)}</g>`;
@@ -288,7 +291,9 @@ export class CanvasRenderer {
 
     if (node.who) {
       const whoText = node.who.length > 28 ? `${node.who.slice(0, 27)}\u2026` : node.who;
-      out += `<text class="who" text-anchor="middle" x="0" y="${height / 2 + (hasChild ? 24 : 15)}">${escapeHtml(whoText)}</text>`;
+      const { layer } = this.store.getCurrentLayer();
+      const offset = ownerOffset(node, layer, whoText.length * 6.6, this.registry);
+      out += `<text class="who" text-anchor="middle" x="0" y="${offset}">${escapeHtml(whoText)}</text>`;
     }
 
     if (hasNotes(node)) {

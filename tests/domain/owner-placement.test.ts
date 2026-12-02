@@ -1,0 +1,35 @@
+import { describe, expect, it } from 'vitest';
+import { edgeGeometry, ownerOffset } from '../../src/domain/geometry.js';
+import type { FlowNode, Layer } from '../../src/domain/types.js';
+
+describe('connections around sub-flows and owners', () => {
+  const step = (id: string, y: number, child: Layer | null = null): FlowNode => ({
+    id,
+    type: 'step',
+    label: id,
+    x: 0,
+    y,
+    who: 'Owner',
+    note: '',
+    child,
+    link: null,
+  });
+  const link = (from: string, to: string) => ({ id: from + to, from, to, label: '' });
+  const top = step('top', 0, { nodes: [], edges: [] });
+  const under = step('under', 300);
+
+  it('ends an arrow outside the outlines stacked behind a step', () => {
+    expect(edgeGeometry(under, top, false).end.y).toBeCloseTo(43, 1);
+    expect(edgeGeometry(under, { ...top, child: null }, false).end.y).toBeCloseTo(33, 1);
+  });
+
+  it('moves the owner above only when a connection runs through the space below', () => {
+    const layer = { nodes: [top, under], edges: [link('under', 'top')] };
+    expect(ownerOffset(top, layer, 40)).toBeLessThan(0);
+    expect(ownerOffset(under, layer, 40)).toBeGreaterThan(0);
+    // With connections both above and below there is nowhere better, so it stays below
+    const nodes = [step('over', -300), top, under];
+    const both = { nodes, edges: [link('under', 'top'), link('over', 'top')] };
+    expect(ownerOffset(top, both, 40)).toBeGreaterThan(0);
+  });
+});

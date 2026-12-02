@@ -130,7 +130,7 @@ export function layerSignature(doc: FlowDocument): string {
 /** Immutably transforms every node in a layer and all nested child layers (bottom-up). */
 export function mapNodesRecursive(layer: Layer, fn: (node: FlowNode) => FlowNode): Layer {
   return {
-    edges: layer.edges,
+    ...layer,
     nodes: layer.nodes.map((node) => {
       const mappedChild = node.child !== null ? mapNodesRecursive(node.child, fn) : null;
       return fn({ ...node, child: mappedChild });
@@ -192,10 +192,7 @@ function updateNestedLayer(
 
   const nextNodes = layer.nodes.slice();
   nextNodes[targetIndex] = { ...targetNode, child: updatedChild };
-  return {
-    edges: layer.edges,
-    nodes: nextNodes,
-  };
+  return { ...layer, nodes: nextNodes };
 }
 
 /** Immutably updates the layer at path via updater, returning null if path does not exist. */

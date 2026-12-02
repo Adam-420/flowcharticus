@@ -1,5 +1,6 @@
 import { EMPTY_PROCESS_NOTES, PROCESS_FIELDS, withNotes } from './notes.js';
 import { defaultNodeRegistry, type NodeTypeRegistry } from './node-registry.js';
+import { parseLayoutSettings } from './symmetric-layout.js';
 import type {
   FlowDocument,
   FlowEdge,
@@ -138,7 +139,8 @@ export function normalizeLayer(
     });
   }
 
-  return { nodes, edges };
+  const layout = parseLayoutSettings(raw.layout);
+  return layout ? { nodes, edges, layout } : { nodes, edges };
 }
 
 /** Normalizes and validates a raw FlowDocument object, returning null if root is invalid. */

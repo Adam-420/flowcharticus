@@ -1,6 +1,8 @@
 import { defaultNodeRegistry, type NodeTypeRegistry } from './node-registry.js';
 import type { EdgeGeometry, FlowNode, Layer, NodeTypeId, Point, Rect, Viewport } from './types.js';
 
+/** How far each outline behind a step with a sub-flow is shifted right and down. */
+export const STACK_OFFSETS = [10, 5];
 const CLEAR_GAP_PX = 20;
 const CLEAR_STEP_PX = 40;
 const CLEAR_RINGS = 15;
@@ -32,6 +34,31 @@ export function boundaryPoint(
   return registry.get(node.type).boundaryPoint(node, targetX, targetY);
 }
 
+/** Where a connection meets what is drawn for a step, including any outlines stacked behind it. */
+function outlinePoint(node: FlowNode, target: Point, registry: NodeTypeRegistry): Point {
+  const edge = boundaryPoint(node, target.x, target.y, registry);
+  if (node.child === null) return edge;
+
+  const spec = registry.get(node.type);
+  const along = (t: number): Point => ({
+    x: edge.x + (target.x - edge.x) * t,
+    y: edge.y + (target.y - edge.y) * t,
+  });
+  const covered = (point: Point): boolean =>
+    STACK_OFFSETS.some((offset) =>
+      spec.hitTest({ ...node, x: node.x + offset, y: node.y + offset }, point.x, point.y),
+    );
+  // Halves the stretch between the step's own edge and the target until the way out is found
+  let inside = 0;
+  let outside = 1;
+  for (let i = 0; i < 20; i += 1) {
+    const middle = (inside + outside) / 2;
+    if (covered(along(middle))) inside = middle;
+    else outside = middle;
+  }
+  return along(inside);
+}
+
 /** Computes quadratic Bezier endpoints, control point, and midpoint label position for an edge. */
 export function edgeGeometry(
   from: FlowNode,
@@ -47,8 +74,8 @@ export function edgeGeometry(
     x: (from.x + to.x) / 2 - (dy / length) * offset,
     y: (from.y + to.y) / 2 + (dx / length) * offset,
   };
-  const start = boundaryPoint(from, control.x, control.y, registry);
-  const end = boundaryPoint(to, control.x, control.y, registry);
+  const start = outlinePoint(from, control, registry);
+  const end = outlinePoint(to, control, registry);
   const labelPos: Point = {
     x: 0.25 * start.x + 0.5 * control.x + 0.25 * end.x,
     y: 0.25 * start.y + 0.5 * control.y + 0.25 * end.y,
@@ -243,4 +270,43 @@ export function zoomViewportAt(
     y: pointerY - (pointerY - view.y) * ratio,
     k: nextScale,
   };
+}
+
+/**
+ * Where to write a step's owner, relative to its centre. It goes below, unless a connection runs
+ * through that space and the space above is free of them.
+ */
+export function ownerOffset(
+  node: FlowNode,
+  layer: Layer,
+  textWidth: number,
+  registry: NodeTypeRegistry = defaultNodeRegistry,
+): number {
+  const half = halfSize(node, registry).y;
+  const below = half + (node.child === null ? 15 : 24);
+  const above = -half - 18;
+
+  const points: Point[] = [];
+  for (const edge of layer.edges) {
+    if (edge.from !== node.id && edge.to !== node.id) continue;
+    const from = layer.nodes.find((other) => other.id === edge.from);
+    const to = layer.nodes.find((other) => other.id === edge.to);
+    if (!from || !to) continue;
+    const paired = layer.edges.some((other) => other.from === edge.to && other.to === edge.from);
+    const { start, control, end } = edgeGeometry(from, to, paired, registry);
+    for (let i = 0; i <= 100; i += 1) {
+      const t = i / 100;
+      const [a, b, c] = [(1 - t) ** 2, 2 * t * (1 - t), t ** 2];
+      points.push({
+        x: a * start.x + b * control.x + c * end.x,
+        y: a * start.y + b * control.y + c * end.y,
+      });
+    }
+  }
+  const crossed = (offset: number): boolean =>
+    points.some(
+      (point) =>
+        Math.abs(point.x - node.x) <= textWidth / 2 + 4 && Math.abs(point.y - node.y - offset) <= 8,
+    );
+  return crossed(below) && !crossed(above) ? above : below;
 }

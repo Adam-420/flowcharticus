@@ -49,6 +49,7 @@ describe('LocalPreferencesAdapter', () => {
     expect(STORAGE_KEYS).toEqual({
       PANEL_KEY: 'flowcharticus-panels',
       THEME_KEY: 'flowcharticus-theme',
+      LAYOUT_KEY: 'flowcharticus-layout',
     });
   });
 
@@ -112,5 +113,34 @@ describe('LocalPreferencesAdapter', () => {
     const throwingAdapter = new LocalPreferencesAdapter(throwingStore);
     expect(() => throwingAdapter.saveTheme('dark')).not.toThrow();
     expect(throwingAdapter.loadTheme()).toBeNull();
+  });
+});
+
+describe('Sym settings', () => {
+  function adapter(initial?: string) {
+    const values = new Map<string, string>();
+    if (initial !== undefined) values.set(STORAGE_KEYS.LAYOUT_KEY, initial);
+    return new LocalPreferencesAdapter({
+      getItem: (key) => values.get(key) ?? null,
+      setItem: (key, value) => void values.set(key, value),
+    });
+  }
+
+  it('round trips, and ignores anything unreadable', () => {
+    const settings = {
+      style: 'radial',
+      across: 40,
+      along: 20,
+      ring: 60,
+      turn: 3,
+      flip: true,
+    } as const;
+    const preferences = adapter();
+    expect(preferences.loadLayout()).toBeNull();
+    preferences.saveLayout(settings);
+    expect(preferences.loadLayout()).toEqual(settings);
+    expect(adapter('not json').loadLayout()).toBeNull();
+    expect(adapter('{"style":"nope"}').loadLayout()).toBeNull();
+    expect(adapter('{"style":"radial","ring":"big"}').loadLayout()?.ring).toBe(0);
   });
 });

@@ -334,10 +334,6 @@ describe('UI adapters integration (jsdom)', () => {
       expect(sideText).toContain('This chart');
       expect(sideText).toContain('Example: sample lifecycle');
       expect(sideText).toContain('8');
-
-      const titleInput = queryRequired<HTMLInputElement>('#title');
-      expect(titleInput.value).toBe('Example: sample lifecycle');
-      expect(titleInput.readOnly).toBe(true);
     });
   });
 
@@ -350,7 +346,6 @@ describe('UI adapters integration (jsdom)', () => {
       expect(store.getState().mode).toBe('edit');
       expect(document.body.dataset.mode).toBe('edit');
       expect(queryRequired('#m-edit').getAttribute('aria-pressed')).toBe('true');
-      expect(queryRequired<HTMLInputElement>('#title').readOnly).toBe(false);
 
       const initialCount = document.querySelectorAll('#svg .node').length;
       queryRequired<HTMLButtonElement>('#toolbar [data-add="step"]').click();
@@ -413,13 +408,7 @@ describe('UI adapters integration (jsdom)', () => {
       expect(nodeGroup.textContent).toContain('Senior Chemist');
       expect(nodeGroup.querySelector('.info')).not.toBeNull();
 
-      const titleInput = queryRequired<HTMLInputElement>('#title');
-      titleInput.focus();
-      titleInput.dispatchEvent(new FocusEvent('focus'));
-      setInputValue(titleInput, 'Lab Workflow v5');
-      titleInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-      titleInput.blur();
-      titleInput.dispatchEvent(new FocusEvent('blur'));
+      store.dispatch({ type: 'RENAME_LAYER', path: [], name: 'Lab Workflow v5' });
 
       expect(store.getState().doc.title).toBe('Lab Workflow v5');
       expect(queryRequired('#outline').textContent).toContain('Lab Workflow v5');
@@ -1316,7 +1305,7 @@ describe('UI adapters integration (jsdom)', () => {
       // dom-utils helpers
       expect(escapeHtml(null)).toBe('');
       expect(escapeHtml('<a&"b">')).toBe('&lt;a&amp;&quot;b&quot;&gt;');
-      expect(requireElement(document.body, 'title').id).toBe('title');
+      expect(requireElement(document.body, 'save').id).toBe('save');
       expect(() => requireElement(document, 'non-existent-id')).toThrow();
 
       const btn = document.createElement('button');
@@ -1340,11 +1329,10 @@ describe('UI adapters integration (jsdom)', () => {
 
   describe('11. Opening, saving and switching chart files', () => {
     const status = () => queryRequired('#file-status').textContent;
-    const editTitle = (title: string) => {
-      queryRequired<HTMLButtonElement>('#m-edit').click();
-      const input = queryRequired<HTMLInputElement>('#title');
+    const typeInField = () => {
+      const input = document.createElement('input');
+      document.body.appendChild(input);
       input.focus();
-      setInputValue(input, title);
       return input;
     };
     const closeTabIsBlocked = () => {
@@ -1402,23 +1390,27 @@ describe('UI adapters integration (jsdom)', () => {
     });
 
     it('saves with Ctrl+S while typing or with the Save button, and not otherwise', async () => {
-      const { open, file } = createHarness();
+      const { open, file, store } = createHarness();
+      const rename = (title: string) => store.dispatch({ type: 'SET_TITLE', title });
       await open();
       expect(closeTabIsBlocked()).toBe(false);
 
-      const input = editTitle('Typed title');
+      rename('Typed title');
+      const input = typeInField();
       expect(file.writes).toHaveLength(0);
       expect(status()).toBe('lab.json \u00b7 Unsaved changes');
       expect(closeTabIsBlocked()).toBe(true);
+      expect(queryRequired('#save').classList.contains('unsaved')).toBe(true);
 
       pressKey('s', { ctrlKey: true, target: input });
       await vi.waitFor(() => {
         expect(status()).toBe('lab.json \u00b7 Saved');
       });
       expect(file.content).toContain('Typed title');
+      expect(queryRequired('#save').classList.contains('unsaved')).toBe(false);
       expect(closeTabIsBlocked()).toBe(false);
 
-      setInputValue(input, 'Button title');
+      rename('Button title');
       queryRequired<HTMLButtonElement>('#save').click();
       await vi.waitFor(() => {
         expect(file.content).toContain('Button title');
@@ -1429,7 +1421,7 @@ describe('UI adapters integration (jsdom)', () => {
     it('asks before opening another file over unsaved changes', async () => {
       const { open, store, files } = createHarness();
       await open();
-      editTitle('Unsaved title').blur();
+      store.dispatch({ type: 'SET_TITLE', title: 'Unsaved title' });
 
       const other = createSeedDocument(new SequenceIdGenerator());
       files.nextOpen = new InMemoryChartFile(
@@ -1468,5 +1460,123 @@ describe('UI adapters integration (jsdom)', () => {
       expect(document.documentElement.dataset.side).toBeUndefined();
       expect(queryRequired('#tg-outline').getAttribute('aria-pressed')).toBe('false');
     });
+  });
+});
+
+describe('Sym panel', () => {
+  function setUp() {
+    document.body.innerHTML = INDEX_BODY_HTML;
+    const store = new AppStore({
+      files: new InMemoryChartFiles(),
+      ids: new SequenceIdGenerator(),
+      initialDoc: createSeedDocument(new SequenceIdGenerator()),
+    });
+    const preferences = new InMemoryPreferencesAdapter();
+    new AppShell({
+      doc: document,
+      store,
+      preferences,
+      ids: new SequenceIdGenerator(),
+      clock: new FakeClock(),
+      clipboard: { writeText: async () => true },
+      fileTransfer: { downloadFile: () => undefined, readFileText: async () => '' },
+      motion: { prefersReducedMotion: () => true },
+      fullscreen: {
+        isSupported: () => false,
+        isActive: () => false,
+        toggle: async () => undefined,
+        onChange: () => undefined,
+      },
+    } as unknown as ConstructorParameters<typeof AppShell>[0]);
+    const button = requireElement<HTMLButtonElement>(document, 'z-sym');
+    const panel = requireElement<HTMLElement>(document, 'sym-panel');
+    const choose = (style: string): void =>
+      panel.querySelector<HTMLElement>(`[data-layout="${style}"]`)!.click();
+    const slide = (id: string, value: string): void => {
+      const slider = requireElement<HTMLInputElement>(document, id);
+      slider.value = value;
+      slider.dispatchEvent(new Event('input'));
+      slider.dispatchEvent(new Event('change'));
+    };
+    const press = (target: Element, init: KeyboardEventInit): void => {
+      target.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, ...init }));
+    };
+    return { store, preferences, button, panel, choose, slide, press };
+  }
+
+  it('changes nothing on opening, and closes on Escape or a press elsewhere', () => {
+    const { store, button, panel, press } = setUp();
+    const before = store.getState().doc;
+    button.click();
+    expect(panel.hidden).toBe(false);
+    expect(store.getState().doc).toBe(before);
+    press(document.body, { key: 'Escape' });
+    expect(panel.hidden).toBe(true);
+
+    button.click();
+    document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    expect(panel.hidden).toBe(true);
+  });
+
+  it('applies changes live and undoes a whole session at once', () => {
+    const { store, preferences, button, choose, slide, press } = setUp();
+    const before = store.getState().doc;
+    button.click();
+    choose('left-right');
+    const first = store.getState().doc;
+    expect(first).not.toEqual(before);
+    slide('sym-along', '100');
+    expect(store.getState().doc).not.toEqual(first);
+    expect(preferences.loadLayout()).toMatchObject({ style: 'left-right', along: 100 });
+
+    // Ctrl+Z works with a slider focused
+    press(requireElement(document, 'sym-along'), { key: 'z', ctrlKey: true });
+    expect(store.getState().doc).toEqual(before);
+  });
+
+  it('starts a new undo step after another edit or reopening', () => {
+    const { store, button, choose } = setUp();
+    button.click();
+    choose('top-down');
+    const first = store.getState().doc;
+    button.click();
+    button.click();
+    choose('radial');
+    store.undo();
+    expect(store.getState().doc).toEqual(first);
+  });
+
+  it('shows the controls for the style, and describes the turn', () => {
+    const { button, choose, slide } = setUp();
+    const row = (id: string) => requireElement(document, id).closest<HTMLElement>('label')!;
+    button.click();
+    expect(row('sym-ring').hidden).toBe(true);
+    choose('radial');
+    expect(row('sym-ring').hidden).toBe(false);
+    expect(row('sym-across').hidden).toBe(true);
+    slide('sym-turn', '1');
+    expect(requireElement(document, 'sym-degrees').textContent).not.toBe('0\u00b0');
+    requireElement<HTMLInputElement>(document, 'sym-flip').click();
+    expect(requireElement<HTMLInputElement>(document, 'sym-flip').checked).toBe(true);
+  });
+
+  it('shows the settings saved on the layer', () => {
+    const { preferences, button, panel, choose } = setUp();
+    button.click();
+    choose('radial');
+    button.click();
+    preferences.saveLayout({ ...preferences.loadLayout()!, style: 'left-right' });
+    button.click();
+    const pressed = panel.querySelector<HTMLElement>('[aria-pressed="true"]');
+    expect(pressed!.dataset.layout).toBe('radial');
+  });
+
+  it('does nothing in present mode', () => {
+    const { store, button, choose } = setUp();
+    const before = store.getState().doc;
+    button.click();
+    store.setMode('present');
+    choose('radial');
+    expect(store.getState().doc).toBe(before);
   });
 });

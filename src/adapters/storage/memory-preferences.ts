@@ -3,6 +3,7 @@ import type {
   PreferencesPort,
   ThemePreference,
 } from '../../application/ports.js';
+import type { LayoutSettings } from '../../domain/symmetric-layout.js';
 
 /** Options for configuring an InMemoryPreferencesAdapter instance in tests. */
 export interface InMemoryPreferencesOptions {
@@ -14,6 +15,7 @@ export interface InMemoryPreferencesOptions {
 export class InMemoryPreferencesAdapter implements PreferencesPort {
   private panelPrefs: PanelPreferences;
   private theme: ThemePreference | null;
+  private layout: LayoutSettings | null = null;
 
   constructor(options: InMemoryPreferencesOptions = {}) {
     this.panelPrefs = { ...(options.panelPrefs ?? { outline: true, side: true }) };
@@ -38,5 +40,15 @@ export class InMemoryPreferencesAdapter implements PreferencesPort {
   /** Persists the selected color theme preference. */
   saveTheme(theme: ThemePreference): void {
     this.theme = theme;
+  }
+
+  /** Returns the stored Sym settings, or null if unset. */
+  loadLayout(): LayoutSettings | null {
+    return this.layout;
+  }
+
+  /** Persists the Sym settings. */
+  saveLayout(settings: LayoutSettings): void {
+    this.layout = { ...settings };
   }
 }

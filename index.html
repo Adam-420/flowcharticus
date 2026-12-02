@@ -48,8 +48,93 @@
               <rect x="2" y="9" width="15" height="11" rx="2" />
             </svg>
           </button>
-          <input id="title" aria-label="Chart title" autocomplete="off" />
           <span id="file-status" class="file-status" role="status"></span>
+          <button
+            class="btn primary save"
+            id="save"
+            type="button"
+            title="Save (Ctrl+S)"
+            aria-keyshortcuts="Control+S"
+          >
+            <svg
+              width="15"
+              height="15"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.5"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M2 2h9.5L14 4.5V14H2Z" />
+              <path d="M5 2v4h5V2M4.5 14V9.5h7V14" />
+            </svg>
+            Save
+            <kbd aria-hidden="true">Ctrl+S</kbd>
+          </button>
+          <button class="btn with-icon" id="open-file" type="button">
+            <svg
+              width="15"
+              height="15"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.5"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M1.5 13V3h4.5l1.5 2h7v8Z" />
+              <path d="M1.5 7h13" />
+            </svg>
+            Open file
+          </button>
+          <button
+            class="btn with-icon edit-only"
+            id="undo"
+            type="button"
+            title="Undo (Ctrl+Z)"
+            aria-keyshortcuts="Control+Z"
+          >
+            <svg
+              width="15"
+              height="15"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.5"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M5.5 3 2.5 6l3 3" />
+              <path d="M2.5 6H10a3.5 3.5 0 0 1 0 7H7" />
+            </svg>
+            Undo <kbd aria-hidden="true">Ctrl+Z</kbd>
+          </button>
+          <button
+            class="btn with-icon edit-only"
+            id="redo"
+            type="button"
+            title="Redo (Ctrl+Y)"
+            aria-keyshortcuts="Control+Y"
+          >
+            <svg
+              width="15"
+              height="15"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.5"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M10.5 3l3 3-3 3" />
+              <path d="M13.5 6H6a3.5 3.5 0 0 0 0 7h3" />
+            </svg>
+            Redo <kbd aria-hidden="true">Ctrl+Y</kbd>
+          </button>
         </div>
         <div class="seg" role="group" aria-label="Mode">
           <button id="m-edit" type="button" aria-pressed="false">Edit</button>
@@ -161,8 +246,6 @@
           >
             + Layer above
           </button>
-          <button class="btn edit-only" id="undo" type="button" title="Undo (Ctrl+Z)">Undo</button>
-          <button class="btn edit-only" id="redo" type="button" title="Redo (Ctrl+Y)">Redo</button>
           <select class="btn" id="theme" aria-label="Theme" title="Theme">
             <option value="auto">Auto</option>
             <option value="light">Light</option>
@@ -173,8 +256,6 @@
             <option value="forest">Forest</option>
           </select>
           <button class="btn" id="io" type="button">Import / export</button>
-          <button class="btn" id="open-file" type="button">Open file</button>
-          <button class="btn primary" id="save" type="button" title="Save (Ctrl+S)">Save</button>
         </div>
       </header>
 
@@ -200,8 +281,45 @@
           <div class="toolbar edit-only" id="toolbar"></div>
           <div class="zoom" role="group" aria-label="Zoom">
             <button id="z-out" type="button" aria-label="Zoom out">−</button>
-            <button id="z-fit" type="button">Fit</button>
+            <button id="z-fit" type="button">
+              Fit <kbd class="present-only" aria-hidden="true">F</kbd>
+            </button>
+            <button
+              class="edit-only"
+              id="z-sym"
+              type="button"
+              title="Arrange this layer symmetrically"
+              aria-haspopup="true"
+              aria-expanded="false"
+              aria-controls="sym-panel"
+            >
+              Sym
+            </button>
             <button id="z-in" type="button" aria-label="Zoom in">+</button>
+          </div>
+          <div class="sym-panel edit-only" id="sym-panel" role="group" aria-label="Layout" hidden>
+            <div class="sym-styles">
+              <button type="button" data-layout="top-down">Top down</button>
+              <button type="button" data-layout="left-right">Left to right</button>
+              <button type="button" data-layout="radial">Radial</button>
+            </div>
+            <label data-for="tiered">
+              Spacing across
+              <input id="sym-across" type="range" min="0" max="240" step="40" />
+            </label>
+            <label data-for="tiered">
+              Spacing along
+              <input id="sym-along" type="range" min="-20" max="240" step="20" />
+            </label>
+            <label data-for="radial">
+              Ring size
+              <input id="sym-ring" type="range" min="0" max="300" step="20" />
+            </label>
+            <label data-for="radial">
+              <span>Turn <output id="sym-degrees"></output></span>
+              <input id="sym-turn" type="range" min="0" step="1" />
+            </label>
+            <label class="sym-check"><input id="sym-flip" type="checkbox" /> Flip branches</label>
           </div>
           <div id="tips"></div>
           <div id="toast" role="status" aria-live="polite"></div>
@@ -323,6 +441,11 @@
             <li>Add a step with the buttons under the chart, or double-click empty space.</li>
             <li>Connect steps by dragging the dot under a step onto another step.</li>
             <li>Drag a step onto another to move it into that step&rsquo;s sub-flow.</li>
+            <li>
+              <b>Sym</b>, beside Fit, arranges this layer symmetrically around its start step.
+              Changes apply as you make them; one Undo reverses everything done while the panel was
+              open.
+            </li>
             <li>Select a step or connection to edit it in the Details panel.</li>
             <li>
               Notes can be Information only, or Process model with Inputs, Outputs, Resources and

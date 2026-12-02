@@ -4,11 +4,13 @@ import type {
   ThemePreference,
 } from '../../application/ports.js';
 import { THEMES } from '../../application/ports.js';
+import { parseLayoutSettings, type LayoutSettings } from '../../domain/symmetric-layout.js';
 
-/** localStorage keys for panels and theme. */
+/** localStorage keys for panels, theme and Sym settings. */
 export const STORAGE_KEYS = {
   PANEL_KEY: 'flowcharticus-panels',
   THEME_KEY: 'flowcharticus-theme',
+  LAYOUT_KEY: 'flowcharticus-layout',
 } as const;
 
 /** Minimal synchronous key-value storage abstraction (compatible with window.localStorage). */
@@ -107,6 +109,29 @@ export class LocalPreferencesAdapter implements PreferencesPort {
       this.store.setItem(STORAGE_KEYS.THEME_KEY, theme);
     } catch {
       // Ignore storage write errors for non-critical theme preference.
+    }
+  }
+
+  /** Loads the last Sym settings, or null if unset or unreadable. */
+  loadLayout(): LayoutSettings | null {
+    if (!this.store) {
+      return null;
+    }
+
+    try {
+      const raw = safeGetItem(this.store, STORAGE_KEYS.LAYOUT_KEY) ?? '';
+      return parseLayoutSettings(JSON.parse(raw));
+    } catch {
+      return null;
+    }
+  }
+
+  /** Persists the Sym settings safely, ignoring storage errors. */
+  saveLayout(settings: LayoutSettings): void {
+    try {
+      this.store?.setItem(STORAGE_KEYS.LAYOUT_KEY, JSON.stringify(settings));
+    } catch {
+      // Ignore storage write errors for non-critical Sym settings.
     }
   }
 }

@@ -2,6 +2,12 @@ import { findDropSpot } from './geometry.js';
 import { defaultNodeRegistry, type NodeTypeRegistry } from './node-registry.js';
 import { noteStyleOf, PROCESS_FIELDS, processNotesOf, withNotes } from './notes.js';
 import {
+  DEFAULT_LAYOUT,
+  symmetricLayout,
+  type LayoutOptions,
+  type LayoutStyle,
+} from './symmetric-layout.js';
+import {
   findEdge,
   findNode,
   getLayerAt,
@@ -61,6 +67,12 @@ export type DocumentCommand =
       readonly nodeId: string;
       readonly x: number;
       readonly y: number;
+    }
+  | {
+      readonly type: 'ARRANGE_LAYER';
+      readonly path: LayerPath;
+      readonly style: LayoutStyle;
+      readonly options?: LayoutOptions;
     }
   | {
       readonly type: 'UPDATE_NODE';
@@ -250,6 +262,7 @@ function executeAddConnectedNode(
   const nextNode = buildNewNode(createdNodeId, nodeType, x, y, registry);
   const nextEdge = buildEdge(ctx.layer, fromNode, createdNodeId, ids, registry);
   const nextDoc = updateLayerAt(doc, path, (layer) => ({
+    ...layer,
     nodes: [...layer.nodes, nextNode],
     edges: [...layer.edges, nextEdge],
   }));
@@ -277,6 +290,34 @@ function executeMoveNode(
     return noChange(doc);
   }
   const nextDoc = updateLayerAt(doc, path, (layer) => replaceNodeInLayer(layer, { ...node, x, y }));
+  return nextDoc ? { doc: nextDoc, changed: true } : fail(doc, 'Target layer not found');
+}
+
+function executeArrangeLayer(
+  doc: FlowDocument,
+  path: LayerPath,
+  style: LayoutStyle,
+  registry: NodeTypeRegistry,
+  options?: LayoutOptions,
+): CommandResult {
+  const ctx = getLayerAt(doc, path);
+  if (!ctx) {
+    return fail(doc, 'Target layer not found');
+  }
+  const positions = symmetricLayout(ctx.layer, style, registry, options);
+  const nodes = ctx.layer.nodes.map((node) => {
+    const spot = positions.get(node.id)!;
+    return spot.x === node.x && spot.y === node.y ? node : { ...node, ...spot };
+  });
+  const settings = { ...DEFAULT_LAYOUT, ...options, style };
+  const saved = ctx.layer.layout;
+  const sameSettings =
+    saved !== undefined &&
+    Object.entries(settings).every(([key, value]) => saved[key as keyof typeof saved] === value);
+  if (sameSettings && nodes.every((node, index) => node === ctx.layer.nodes[index])) {
+    return noChange(doc);
+  }
+  const nextDoc = updateLayerAt(doc, path, (layer) => ({ ...layer, nodes, layout: settings }));
   return nextDoc ? { doc: nextDoc, changed: true } : fail(doc, 'Target layer not found');
 }
 
@@ -373,6 +414,7 @@ function executeDropNodeInto(
   };
 
   const updatedDoc = updateLayerAt(doc, path, (layer) => ({
+    ...layer,
     nodes: layer.nodes
       .filter((node) => node.id !== nodeId)
       .map((node) => (node.id === targetNodeId ? nextTargetNode : node)),
@@ -552,6 +594,7 @@ function executeDeleteSelection(
     );
     const removedEdgeCount = ctx.layer.edges.length - nextEdges.length;
     const nextDoc = updateLayerAt(doc, path, (layer) => ({
+      ...layer,
       nodes: layer.nodes.filter((node) => node.id !== selection.id),
       edges: nextEdges,
     }));
@@ -798,6 +841,8 @@ export function executeCommand(
       );
     case 'MOVE_NODE':
       return executeMoveNode(doc, command.path, command.nodeId, command.x, command.y);
+    case 'ARRANGE_LAYER':
+      return executeArrangeLayer(doc, command.path, command.style, registry, command.options);
     case 'UPDATE_NODE':
       return executeUpdateNode(doc, command.path, command.nodeId, command.patch, registry);
     case 'DROP_NODE_INTO':

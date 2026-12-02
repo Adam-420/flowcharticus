@@ -22,6 +22,7 @@
   --data-line: light-dark(#38689f, #6aa3dd);
   --danger: light-dark(#b3261e, #ff8a80);
   --dot: light-dark(#c3cfd5, #2a3a42);
+  --pulse: light-dark(#e8590c, #ffb454);
   --sans: 'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --mono: 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace;
   --shape-weight: 1.6;
@@ -60,6 +61,7 @@
   --data-line: #00356b;
   --danger: #a30000;
   --dot: #8c8c8c;
+  --pulse: #c4007a;
   --shape-weight: 2.6;
   --edge-weight: 2.8;
 }
@@ -87,6 +89,7 @@
   --data-line: #55693a;
   --danger: #a12a1c;
   --dot: #cdbb96;
+  --pulse: #1c7c74;
 }
 
 :root[data-theme='midnight'] {
@@ -112,6 +115,7 @@
   --data-line: #63c2e8;
   --danger: #ff8f9a;
   --dot: #263259;
+  --pulse: #c99bff;
 }
 
 :root[data-theme='forest'] {
@@ -137,6 +141,7 @@
   --data-line: #6cc7bd;
   --danger: #ff8f80;
   --dot: #2c4434;
+  --pulse: #7ff0a0;
 }
 
 * {
@@ -262,7 +267,8 @@ html[data-sliding-side][data-side='off'] .side {
   display: flex;
   align-items: center;
   gap: 10px;
-  flex: 1 1 260px;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
   min-width: 0;
 }
 .brand svg {
@@ -282,36 +288,66 @@ html[data-sliding-side][data-side='off'] .side {
 .logo:hover {
   background: var(--accent-soft);
 }
-#title {
-  flex: 1;
-  min-width: 0;
-  border: 1px solid transparent;
-  border-radius: 6px;
-  background: transparent;
-  font-weight: 600;
-  font-size: 16px;
-  padding: 5px 8px;
-}
-#title:hover:not([readonly]) {
-  border-color: var(--line);
-}
-#title:focus {
-  border-color: var(--accent);
-  background: var(--canvas);
-}
-
+/* A fixed width, so the buttons after it stay put whatever it says */
 .file-status {
-  flex: 0 1 auto;
-  min-width: 0;
-  max-width: 45%;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-end;
+  width: 190px;
+  font: 400 11px/1.4 var(--mono);
+  color: var(--muted);
+}
+.file-status span {
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font: 400 11px var(--mono);
-  color: var(--muted);
+}
+/* The name and state take a line each, so the separator is only read aloud */
+.file-status span:nth-child(2) {
+  position: absolute;
+  width: 1px;
+  clip-path: inset(50%);
 }
 .file-status.unsaved {
   color: var(--danger);
+}
+
+.btn.with-icon,
+.btn.save {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+}
+.btn kbd,
+.zoom kbd {
+  margin-left: 2px;
+  border-color: color-mix(in srgb, currentColor 45%, transparent);
+  font-size: 10px;
+  font-weight: 400;
+  opacity: 0.85;
+}
+[data-mode='edit'] .present-only {
+  display: none;
+}
+/* A halo while there is something to save, in a colour each theme picks to stand out */
+.btn.save.unsaved {
+  box-shadow: 0 0 0 2px var(--pulse);
+  animation: save-pulse 2.4s ease-in-out infinite;
+}
+@keyframes save-pulse {
+  50% {
+    box-shadow:
+      0 0 0 4px color-mix(in srgb, var(--pulse) 35%, transparent),
+      0 0 12px 3px color-mix(in srgb, var(--pulse) 45%, transparent);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .btn.save.unsaved {
+    animation: none;
+  }
 }
 
 .seg {
@@ -696,6 +732,57 @@ html[data-side='off'] .edge-tgl.right svg {
   border-left: 1px solid var(--line);
 }
 
+.sym-panel {
+  position: absolute;
+  z-index: 7;
+  right: 12px;
+  bottom: 58px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 260px;
+  padding: 12px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 2px 10px rgb(0 0 0 / 0.12);
+}
+.sym-panel[hidden],
+.sym-panel [hidden] {
+  display: none;
+}
+.sym-styles {
+  display: flex;
+  gap: 4px;
+}
+.sym-styles button {
+  flex: 1;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: transparent;
+  padding: 5px 2px;
+  cursor: pointer;
+}
+.sym-styles button:hover,
+.sym-styles button[aria-pressed='true'] {
+  background: var(--accent-soft);
+}
+.sym-styles button[aria-pressed='true'] {
+  border-color: var(--accent);
+}
+.sym-panel label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.sym-panel label.sym-check {
+  flex-direction: row;
+  gap: 6px;
+}
+.sym-panel input {
+  accent-color: var(--accent);
+}
+
 .tip {
   position: absolute;
   z-index: 6;
@@ -971,6 +1058,11 @@ html[data-side='off'] .edge-tgl.right svg {
   font: 400 10.5px var(--mono);
   fill: var(--muted);
   letter-spacing: 0.02em;
+  /* A background-coloured edge keeps it readable where a connection cannot be avoided */
+  paint-order: stroke;
+  stroke: var(--canvas);
+  stroke-width: 4px;
+  stroke-linejoin: round;
 }
 .node .info text {
   font:

@@ -1,3 +1,4 @@
+import type { LayoutSettings } from '../domain/symmetric-layout.js';
 import type { IdGenerator } from '../domain/types.js';
 
 export type { IdGenerator };
@@ -34,12 +35,14 @@ export interface PanelPreferences {
   side: boolean;
 }
 
-/** Persistence port for panel layout and color theme preferences. */
+/** Persistence port for panel, color theme and Sym preferences. */
 export interface PreferencesPort {
   loadPanelPrefs(): PanelPreferences;
   savePanelPrefs(prefs: PanelPreferences): void;
   loadTheme(): ThemePreference | null;
   saveTheme(theme: ThemePreference): void;
+  loadLayout(): LayoutSettings | null;
+  saveLayout(settings: LayoutSettings): void;
 }
 
 /** Port for showing the app full screen. */

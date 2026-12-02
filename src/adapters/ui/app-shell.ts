@@ -29,6 +29,7 @@ import { OutlineRenderer } from './outline-renderer.js';
 import { PanelSlider, type PanelName } from './panel-slider.js';
 import { SideRenderer } from './side-renderer.js';
 import { StartScreenController } from './start-screen.js';
+import { SymPanelController } from './sym-panel.js';
 import { ToastController } from './toast.js';
 import { TooltipController } from './tooltip-controller.js';
 
@@ -71,9 +72,9 @@ export class AppShell {
   private readonly startScreen: StartScreenController;
   private readonly slider: PanelSlider;
   private readonly help: HelpDialogController;
+  private readonly sym: SymPanelController;
   private readonly fullscreen: FullscreenPort;
 
-  private readonly titleInput: HTMLInputElement;
   private readonly undoBtn: HTMLButtonElement;
   private readonly redoBtn: HTMLButtonElement;
   private readonly editModeBtn: HTMLButtonElement;
@@ -91,7 +92,6 @@ export class AppShell {
     // Applied first because hidden panels change the size of the canvas
     this.applySavedPreferences();
 
-    this.titleInput = requireElement<HTMLInputElement>(this.doc, 'title');
     this.undoBtn = requireElement<HTMLButtonElement>(this.doc, 'undo');
     this.redoBtn = requireElement<HTMLButtonElement>(this.doc, 'redo');
     this.editModeBtn = requireElement<HTMLButtonElement>(this.doc, 'm-edit');
@@ -179,6 +179,9 @@ export class AppShell {
 
     this.slider = new PanelSlider(this.doc.documentElement, deps.clock);
     this.help = new HelpDialogController(this.doc);
+    this.sym = new SymPanelController(this.doc, this.store, this.preferences, () =>
+      this.canvas.fitCurrentView(),
+    );
 
     this.renderToolbarFromRegistry();
     this.bindControls();
@@ -203,7 +206,6 @@ export class AppShell {
     this.side.render();
     this.tooltip.render();
     this.syncHistoryButtons();
-    this.syncTitleInput();
     this.syncFileStatus();
   }
 
@@ -248,7 +250,6 @@ export class AppShell {
         this.crumbs.render();
         this.canvas.render();
         this.syncHistoryButtons();
-        this.syncTitleInput();
         // Avoid tearing down the sidebar while the user is actively typing inside it
         if (!this.isTypingInSide()) {
           this.side.render();
@@ -437,20 +438,6 @@ export class AppShell {
     this.editModeBtn.addEventListener('click', () => this.setMode('edit'));
     this.presentModeBtn.addEventListener('click', () => this.setMode('present'));
 
-    this.titleInput.addEventListener('focus', () => this.store.beginTextEdit());
-    this.titleInput.addEventListener('input', () => {
-      this.store.dispatch(
-        { type: 'SET_TITLE', title: this.titleInput.value },
-        { recordUndo: false },
-      );
-    });
-    this.titleInput.addEventListener('blur', () => this.store.commitTextEdit());
-    this.titleInput.addEventListener('keydown', (event) => {
-      if (event.key === 'Enter') {
-        this.titleInput.blur();
-      }
-    });
-
     requireElement(this.doc, 'tg-outline').addEventListener('click', () =>
       this.togglePanel('outline'),
     );
@@ -504,7 +491,10 @@ export class AppShell {
   private bindKeyboardShortcuts(): void {
     window.addEventListener('keydown', (event) => {
       const target = event.target as Element | null;
-      const typing = Boolean(target?.matches('input,textarea,select'));
+      // Sliders and tick boxes take no text, so Ctrl+Z still undoes while one has focus
+      const typing = Boolean(
+        target?.matches('input:not([type=range],[type=checkbox]),textarea,select'),
+      );
 
       // Handled first so Ctrl+S works while typing and never opens the browser's "Save page"
       if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 's') {
@@ -545,6 +535,11 @@ export class AppShell {
         } else if (this.handleClipboardKey(event)) {
           event.preventDefault();
         }
+        return;
+      }
+
+      if (event.key === 'Escape' && this.sym.isOpen()) {
+        this.sym.setOpen(false);
         return;
       }
 
@@ -660,16 +655,26 @@ export class AppShell {
   private syncFileStatus(): void {
     const status = requireElement<HTMLElement>(this.doc, 'file-status');
     const { name, unsaved } = this.store.getFileState();
-    let text = '';
+    let parts: string[] = [];
     if (name !== null) {
-      text = `${name} \u00b7 ${unsaved ? 'Unsaved changes' : 'Saved'}`;
+      parts = [name, ' \u00b7 ', unsaved ? 'Unsaved changes' : 'Saved'];
     } else if (this.store.hasChart()) {
-      text = 'Not saved to a file';
+      parts = ['Not saved to a file'];
     }
+    const text = parts.join('');
     // Only written when it changes, so screen readers are not told the same thing repeatedly
-    if (status.textContent !== text) status.textContent = text;
+    if (status.textContent !== text) {
+      status.replaceChildren(
+        ...parts.map((part) => {
+          const span = this.doc.createElement('span');
+          span.textContent = part;
+          return span;
+        }),
+      );
+    }
     status.title = text;
     status.classList.toggle('unsaved', unsaved);
+    requireElement(this.doc, 'save').classList.toggle('unsaved', unsaved);
   }
 
   private setMode(mode: AppMode): void {
@@ -687,14 +692,6 @@ export class AppShell {
     const { history } = this.store.getState();
     this.undoBtn.disabled = !canUndo(history);
     this.redoBtn.disabled = !canRedo(history);
-  }
-
-  private syncTitleInput(): void {
-    const state = this.store.getState();
-    if (this.doc.activeElement !== this.titleInput) {
-      this.titleInput.value = state.doc.title;
-    }
-    this.titleInput.readOnly = state.mode !== 'edit';
   }
 
   private isPanelOn(which: 'outline' | 'side'): boolean {

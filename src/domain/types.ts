@@ -37,9 +37,33 @@ export interface FlowEdge {
   readonly label: string;
 }
 
+export const LAYOUT_STYLES = ['top-down', 'left-right', 'radial'] as const;
+
+export type LayoutStyle = (typeof LAYOUT_STYLES)[number];
+
+/** The user's adjustments to a layout. Spacing is in pixels added to the standard amount. */
+export interface LayoutOptions {
+  /** Between neighbours in a tier. Kept to multiples of 40 so mirrored steps stay on the grid. */
+  readonly across: number;
+  /** Between one tier and the next. */
+  readonly along: number;
+  /** Between one ring and the next, in the radial style. */
+  readonly ring: number;
+  /** How many balanced positions the radial style is turned clockwise. */
+  readonly turn: number;
+  /** Mirrors the order of the branches. */
+  readonly flip: boolean;
+}
+
+export interface LayoutSettings extends LayoutOptions {
+  readonly style: LayoutStyle;
+}
+
 export interface Layer {
   readonly nodes: readonly FlowNode[];
   readonly edges: readonly FlowEdge[];
+  /** The Sym settings last used on this layer. Absent if Sym has not been used on it. */
+  readonly layout?: LayoutSettings;
 }
 
 export interface FlowDocument {
