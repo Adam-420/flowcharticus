@@ -409,6 +409,29 @@ describe('UI adapters integration (jsdom)', () => {
       expect(flippedEl.dataset.from).toBe('n2');
       expect(flippedEl.dataset.to).toBe('n1');
 
+      const side = queryRequired<HTMLSelectElement>('#e-from-side');
+      side.value = 'top';
+      side.dispatchEvent(new Event('change', { bubbles: true }));
+      expect(store.findConnection(edgeId)?.fromSide).toBe('top');
+
+      const line = () => queryRequired(`#svg .edge[data-id="${edgeId}"] .line`).getAttribute('d');
+      const before = line();
+      queryRequired('#svg .bend[data-end="from"]').dispatchEvent(
+        createPointerEvent('pointerdown', { clientX: 100, clientY: 100 }),
+      );
+      window.dispatchEvent(createPointerEvent('pointermove', { clientX: 160, clientY: 220 }));
+      expect(line()).not.toBe(before);
+      expect(store.findConnection(edgeId)?.curve).toBeUndefined();
+      window.dispatchEvent(createPointerEvent('pointerup', { clientX: 160, clientY: 220 }));
+      expect(store.findConnection(edgeId)?.curve).toBeDefined();
+      expect(store.getState().selection).toEqual({ kind: 'edge', id: edgeId });
+
+      queryRequired<HTMLButtonElement>('#side [data-act="reset-curve"]').click();
+      expect(store.findConnection(edgeId)?.curve).toBeUndefined();
+
+      queryRequired('#svg .bend').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+      expect(store.findConnection(edgeId)).not.toHaveProperty('fromSide');
+
       queryRequired<HTMLButtonElement>('#side [data-act="del-edge"]').click();
       expect(document.querySelector(`#svg .edge[data-id="${edgeId}"]`)).toBeNull();
       expect(store.getState().selection).toBeNull();

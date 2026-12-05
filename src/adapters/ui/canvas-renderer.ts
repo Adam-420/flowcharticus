@@ -16,15 +16,26 @@ import type {
 import {
   boundaryPoint,
   edgeGeometry,
+  edgePath,
   ownerOffset,
   STACK_OFFSETS,
   screenToWorld,
+  sidePoint,
   wrapText,
   zoomViewportAt,
 } from '../../domain/geometry.js';
 import type { NodeTypeRegistry } from '../../domain/node-registry.js';
 import { hasNotes, noteStyleOf } from '../../domain/notes.js';
-import type { FlowNode, Point, Rect, Viewport } from '../../domain/types.js';
+import { NODE_SIDES } from '../../domain/types.js';
+import type {
+  EdgeCurve,
+  EdgeGeometry,
+  FlowNode,
+  NodeSide,
+  Point,
+  Rect,
+  Viewport,
+} from '../../domain/types.js';
 import type { MotionPreferencePort } from '../ui-ports.js';
 import { escapeHtml } from './dom-utils.js';
 import type { ToastController } from './toast.js';
@@ -50,7 +61,7 @@ export interface CanvasCallbacks {
 /** What this needs of the application. */
 type CanvasStore = Pick<
   ChartQueries,
-  'getState' | 'getCurrentLayer' | 'findStep' | 'getLayerNames'
+  'getState' | 'getCurrentLayer' | 'findStep' | 'findConnection' | 'getLayerNames'
 > &
   Pick<
     EditingPort,
@@ -59,6 +70,19 @@ type CanvasStore = Pick<
   Pick<NavigationPort, 'select'> &
   Pick<ViewportPort, 'getOrFitView' | 'setView' | 'resetCurrentView'> &
   Pick<NotesPort, 'isNotePinned' | 'toggleNote' | 'previewNote'>;
+
+/** The two draggable control points of the selected connection. */
+function renderBendHandles(edgeId: string, geom: EdgeGeometry): string {
+  const arm = (end: 'from' | 'to', anchor: Point, control: Point): string =>
+    `<line x1="${anchor.x}" y1="${anchor.y}" x2="${control.x}" y2="${control.y}"/>` +
+    `<circle class="bend" data-end="${end}" cx="${control.x}" cy="${control.y}" r="6"><title>Drag to curve, double-click to straighten</title></circle>`;
+  return (
+    `<g class="bends" data-id="${escapeHtml(edgeId)}">` +
+    arm('from', geom.start, geom.control1) +
+    arm('to', geom.end, geom.control2) +
+    `</g>`
+  );
+}
 
 export class CanvasRenderer {
   private readonly svgEl: SVGSVGElement;
@@ -109,6 +133,7 @@ export class CanvasRenderer {
       `<marker id="ah-s" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path class="mk-s" d="M0 0L10 5L0 10z"/></marker>` +
       `</defs>` +
       `<g id="world" transform="translate(${view.x} ${view.y}) scale(${view.k})">`;
+    let bendHandles = '';
 
     for (const edge of layer.edges) {
       const fromNode = nodeById.get(edge.from);
@@ -118,8 +143,8 @@ export class CanvasRenderer {
       const hasReverse = layer.edges.some(
         (other) => other.from === edge.to && other.to === edge.from,
       );
-      const geom = edgeGeometry(fromNode, toNode, hasReverse, this.registry);
-      const d = `M${geom.start.x} ${geom.start.y}Q${geom.control.x} ${geom.control.y} ${geom.end.x} ${geom.end.y}`;
+      const geom = edgeGeometry(fromNode, toNode, hasReverse, this.registry, edge);
+      const d = edgePath(geom);
       const isSelected = state.selection?.kind === 'edge' && state.selection.id === edge.id;
 
       html +=
@@ -130,11 +155,14 @@ export class CanvasRenderer {
           ? `<text class="elabel" x="${geom.labelPos.x}" y="${geom.labelPos.y}">${escapeHtml(edge.label)}</text>`
           : '') +
         `</g>`;
+      // Drawn after the steps, so that a control point over a step can still be grabbed
+      if (isSelected && state.mode === 'edit') bendHandles = renderBendHandles(edge.id, geom);
     }
 
     for (const node of layer.nodes) {
       html += this.renderNodeSvg(node);
     }
+    html += bendHandles;
 
     html += `</g>`;
     this.svgEl.innerHTML = html;
@@ -221,8 +249,10 @@ export class CanvasRenderer {
       const hasReverse = layer.edges.some(
         (other) => other.from === edge.to && other.to === edge.from,
       );
-      const geom = edgeGeometry(fromNode, toNode, hasReverse, this.registry);
-      const d = `M${geom.start.x} ${geom.start.y}Q${geom.control.x} ${geom.control.y} ${geom.end.x} ${geom.end.y}`;
+      const geom = edgeGeometry(fromNode, toNode, hasReverse, this.registry, edge);
+      const d = edgePath(geom);
+      // Control points would be left behind by a moving step; the redraw afterwards restores them
+      this.svgEl.querySelector(`.bends[data-id="${CSS.escape(edge.id)}"]`)?.remove();
 
       const hitPath = edgeEl.querySelector<SVGPathElement>('.hit');
       const linePath = edgeEl.querySelector<SVGPathElement>('.line');
@@ -236,13 +266,39 @@ export class CanvasRenderer {
     }
   }
 
+  /** Redraws one connection and its control points while its curve is being dragged. */
+  private previewCurve(edgeId: string, curve: EdgeCurve): void {
+    const edge = this.store.findConnection(edgeId);
+    const from = edge && this.store.findStep(edge.from);
+    const to = edge && this.store.findStep(edge.to);
+    const edgeEl = this.svgEl.querySelector(`.edge[data-id="${CSS.escape(edgeId)}"]`);
+    if (!edge || !from || !to || !edgeEl) return;
+
+    const geom = edgeGeometry(from, to, false, this.registry, { ...edge, curve });
+    const d = edgePath(geom);
+    edgeEl.querySelector('.hit')?.setAttribute('d', d);
+    edgeEl.querySelector('.line')?.setAttribute('d', d);
+    const labelEl = edgeEl.querySelector('.elabel');
+    labelEl?.setAttribute('x', String(geom.labelPos.x));
+    labelEl?.setAttribute('y', String(geom.labelPos.y));
+    const bends = this.svgEl.querySelector(`.bends[data-id="${CSS.escape(edgeId)}"]`);
+    if (bends) bends.outerHTML = renderBendHandles(edgeId, geom);
+  }
+
   /** Updates the temporary connection line and target highlight without redrawing the canvas. */
-  private previewConnection(fromNodeId: string, toPoint: Point, hoverNodeId: string | null): void {
+  private previewConnection(
+    fromNodeId: string,
+    toPoint: Point,
+    hoverNodeId: string | null,
+    fromSide?: NodeSide,
+  ): void {
     const world = this.svgEl.querySelector<SVGGElement>('#world');
     const fromNode = this.store.findStep(fromNodeId);
     if (!world || !fromNode) return;
 
-    const start = boundaryPoint(fromNode, toPoint.x, toPoint.y, this.registry);
+    const start = fromSide
+      ? sidePoint(fromNode, fromSide, this.registry)
+      : boundaryPoint(fromNode, toPoint.x, toPoint.y, this.registry);
     let tmp = world.querySelector<SVGPathElement>('path.tmp');
     if (!tmp) {
       tmp = document.createElementNS(SVG_NS, 'path');
@@ -282,7 +338,7 @@ export class CanvasRenderer {
   private renderNodeSvg(node: FlowNode): string {
     const state = this.store.getState();
     const spec = this.registry.get(node.type);
-    const { height } = spec.size;
+    const { width, height } = spec.size;
     const hasChild = node.child !== null;
     const lines = wrapText(node.label || 'Untitled', spec.maxCharsPerLine, 3);
     const isSelected = state.selection?.kind === 'node' && state.selection.id === node.id;
@@ -338,7 +394,16 @@ export class CanvasRenderer {
     }
 
     if (state.mode === 'edit') {
-      out += `<circle class="handle" cx="0" cy="${height / 2}" r="6.5"><title>Drag to connect</title></circle>`;
+      const dots: Record<NodeSide, Point> = {
+        top: { x: 0, y: -height / 2 },
+        right: { x: width / 2, y: 0 },
+        bottom: { x: 0, y: height / 2 },
+        left: { x: -width / 2, y: 0 },
+      };
+      for (const side of NODE_SIDES) {
+        const { x, y } = dots[side];
+        out += `<circle class="handle" data-side="${side}" cx="${x}" cy="${y}" r="6.5"><title>Drag to connect from the ${side}</title></circle>`;
+      }
     }
 
     return `${out}</g>`;
@@ -369,7 +434,12 @@ export class CanvasRenderer {
           this.previewNodePosition(effect.nodeId, effect.pos);
           break;
         case 'previewConnection':
-          this.previewConnection(effect.fromNodeId, effect.toPoint, effect.hoverNodeId);
+          this.previewConnection(
+            effect.fromNodeId,
+            effect.toPoint,
+            effect.hoverNodeId,
+            effect.fromSide,
+          );
           break;
         case 'clearConnectionPreview':
           this.clearConnectionPreview();
@@ -399,10 +469,22 @@ export class CanvasRenderer {
             path: state.path,
             from: effect.from,
             to: effect.to,
+            ...(effect.fromSide && { fromSide: effect.fromSide }),
+          });
+          break;
+        case 'previewCurve':
+          this.previewCurve(effect.edgeId, effect.curve);
+          break;
+        case 'commitCurve':
+          this.store.dispatch({
+            type: 'SHAPE_EDGE',
+            path: state.path,
+            edgeId: effect.edgeId,
+            curve: effect.curve,
           });
           break;
         case 'commitAddConnectedNode': {
-          const result = this.store.addConnectedNode(effect.fromNodeId, effect);
+          const result = this.store.addConnectedNode(effect.fromNodeId, effect, effect.fromSide);
           if (result.changed) {
             this.callbacks.onNodeCreated?.();
           }
@@ -503,10 +585,33 @@ export class CanvasRenderer {
 
       const client: Point = { x: event.clientX, y: event.clientY };
 
-      if (nodeEl?.dataset.id && target.closest('.handle')) {
+      const bendEl = target.closest<SVGElement>('.bend');
+      const bendId = bendEl?.closest<SVGElement>('.bends')?.dataset.id;
+      if (bendEl && bendId) {
+        const end = bendEl.dataset.end === 'to' ? 'to' : 'from';
         const next = transitionInteraction(
           IDLE_INTERACTION,
-          { type: 'handle-down', fromNodeId: nodeEl.dataset.id, client },
+          { type: 'bend-down', edgeId: bendId, end, client },
+          this.getInteractionContext(),
+        );
+        this.interaction = next.state;
+        if (this.interaction.kind !== 'idle') {
+          this.startPointerTracking();
+        }
+        return;
+      }
+
+      const handleEl = target.closest<SVGElement>('.handle');
+      if (nodeEl?.dataset.id && handleEl) {
+        const fromSide = NODE_SIDES.find((side) => side === handleEl.dataset.side);
+        const next = transitionInteraction(
+          IDLE_INTERACTION,
+          {
+            type: 'handle-down',
+            fromNodeId: nodeEl.dataset.id,
+            ...(fromSide && { fromSide }),
+            client,
+          },
           this.getInteractionContext(),
         );
         this.interaction = next.state;
@@ -563,12 +668,25 @@ export class CanvasRenderer {
 
     this.svgEl.addEventListener('dblclick', (event) => {
       const target = event.target as Element | null;
+      const bendId = target?.closest('.bend')?.closest<SVGElement>('.bends')?.dataset.id;
+      if (bendId) {
+        // Chosen sides bend a line too, so both go back to automatic along with the curve
+        this.store.dispatch({
+          type: 'SHAPE_EDGE',
+          path: this.store.getState().path,
+          edgeId: bendId,
+          fromSide: null,
+          toSide: null,
+          curve: null,
+        });
+        return;
+      }
       const nodeEl = target?.closest<HTMLElement>('.node');
       if (nodeEl?.dataset.id) {
         this.callbacks.onEnterNode(nodeEl.dataset.id);
         return;
       }
-      if (this.store.getState().mode !== 'edit' || target?.closest('.edge')) {
+      if (this.store.getState().mode !== 'edit' || target?.closest('.edge, .bends')) {
         return;
       }
       const rect = this.svgEl.getBoundingClientRect();

@@ -2,7 +2,8 @@ import type { ChartQueries, EditSession, EditingPort } from '../../application/i
 import type { DocumentCommand, NodePatch } from '../../domain/commands.js';
 import type { NodeTypeRegistry } from '../../domain/node-registry.js';
 import { hasNotes, noteStyleOf, PROCESS_FIELDS, processNotesOf } from '../../domain/notes.js';
-import type { FlowNode } from '../../domain/types.js';
+import { NODE_SIDES } from '../../domain/types.js';
+import type { FlowNode, NodeSide } from '../../domain/types.js';
 import { armConfirmButton, escapeHtml } from './dom-utils.js';
 import { processNotesHtml } from './process-notes-view.js';
 
@@ -22,6 +23,15 @@ type SideStore = Pick<
     EditingPort,
     'dispatch' | 'beginEditSession' | 'canPaste' | 'copySelection' | 'cutSelection'
   >;
+
+function renderSideSelect(id: string, label: string, current: NodeSide | undefined): string {
+  const option = (value: string, text: string): string =>
+    `<option value="${value}"${(current ?? '') === value ? ' selected' : ''}>${text}</option>`;
+  const options = NODE_SIDES.map((side) =>
+    option(side, side.charAt(0).toUpperCase() + side.slice(1)),
+  ).join('');
+  return `<label for="${id}">${label}</label><select id="${id}">${option('', 'Automatic')}${options}</select>`;
+}
 
 export class SideRenderer {
   private readonly sideEl: HTMLElement;
@@ -108,7 +118,11 @@ export class SideRenderer {
         `<div class="sec"><div class="kicker">Connection</div>` +
         `<p class="meta">${escapeHtml(fromNode?.label || 'Untitled')} \u2192 ${escapeHtml(toNode?.label || 'Untitled')}</p>` +
         `<label for="e-label">Label</label><input id="e-label" value="${escapeHtml(edge.label)}" placeholder="e.g. Yes, No, Retest" autocomplete="off">` +
-        `<div class="btnrow"><button type="button" class="btn" data-act="flip">Reverse direction</button>` +
+        renderSideSelect('e-from-side', 'Leaves from', edge.fromSide) +
+        renderSideSelect('e-to-side', 'Arrives at', edge.toSide) +
+        `<p class="meta">Drag the two round handles on the canvas to curve the arrow, or double-click one to straighten it.</p>` +
+        `<div class="btnrow"><button type="button" class="btn" data-act="reset-curve"${edge.curve ? '' : ' disabled'}>Reset curve</button>` +
+        `<button type="button" class="btn" data-act="flip">Reverse direction</button>` +
         `<button type="button" class="btn danger" data-act="del-edge">Delete</button></div></div>`;
     } else {
       const deepCounts = this.store.countBelow(layer);
@@ -127,7 +141,8 @@ export class SideRenderer {
         html +=
           `<div class="sec"><div class="kicker">How to</div><ul class="guide">` +
           `<li><b>Add a step</b> with the buttons under the canvas, or double-click empty space.</li>` +
-          `<li><b>Connect steps</b> by dragging the dot on a step&rsquo;s bottom edge onto another step. Release on empty space to create a new step.</li>` +
+          `<li><b>Connect steps</b> by dragging a dot on any side of a step onto another step. Release on empty space to create a new step.</li>` +
+          `<li><b>Shape an arrow</b> by selecting it: drag its round handles to curve it (double-click one to straighten it), or choose which sides it joins.</li>` +
           `<li><b>Go a layer deeper</b> by double-clicking a step, or choose Add sub-flow. Steps with a sub-flow show a \u25b8 badge and a stacked outline.</li>` +
           `<li><b>Edit details</b> by selecting a step or a connection.</li>` +
           `<li><b>Nest a step</b> by dragging it onto another step and releasing. It moves into that step&rsquo;s sub-flow (connections to it are removed; Undo restores them).</li>` +
@@ -264,8 +279,21 @@ export class SideRenderer {
 
     this.sideEl.addEventListener('change', (event) => {
       const target = event.target as HTMLSelectElement | null;
-      if (!target || target.id !== 'f-type') return;
+      if (!target) return;
       const state = this.store.getState();
+      if (state.selection?.kind === 'edge') {
+        const end =
+          target.id === 'e-from-side' ? 'fromSide' : target.id === 'e-to-side' ? 'toSide' : null;
+        if (!end) return;
+        this.applyEdit({
+          type: 'SHAPE_EDGE',
+          path: state.path,
+          edgeId: state.selection.id,
+          [end]: NODE_SIDES.find((side) => side === target.value) ?? null,
+        });
+        return;
+      }
+      if (target.id !== 'f-type') return;
       if (state.selection?.kind !== 'node') return;
       this.applyEdit({
         type: 'UPDATE_NODE',
@@ -320,6 +348,13 @@ export class SideRenderer {
           type: 'DELETE_SELECTION',
           path: state.path,
           selection: state.selection,
+        });
+      } else if (act === 'reset-curve' && state.selection?.kind === 'edge') {
+        this.store.dispatch({
+          type: 'SHAPE_EDGE',
+          path: state.path,
+          edgeId: state.selection.id,
+          curve: null,
         });
       } else if (act === 'flip' && state.selection?.kind === 'edge') {
         this.store.dispatch({ type: 'FLIP_EDGE', path: state.path, edgeId: state.selection.id });

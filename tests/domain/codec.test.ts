@@ -326,3 +326,24 @@ describe('process model notes in a file', () => {
     }
   });
 });
+
+describe('connection shapes', () => {
+  const edgeFrom = (extra: object) =>
+    normalizeLayer(
+      { nodes: [{ id: 'a' }, { id: 'b' }], edges: [{ id: 'e', from: 'a', to: 'b', ...extra }] },
+      { nextId: () => 'x' },
+      createDefaultNodeRegistry(),
+    )?.edges[0];
+
+  it('keeps valid sides and curves and drops anything else', () => {
+    const shape = {
+      fromSide: 'left',
+      toSide: 'top',
+      curve: { from: { x: 1, y: 2 }, to: { x: 3, y: 4 } },
+    };
+    expect(edgeFrom(shape)).toMatchObject(shape);
+    expect(edgeFrom({ fromSide: 'middle', toSide: 3, curve: { from: { x: 1, y: 'no' } } })).toEqual(
+      { id: 'e', from: 'a', to: 'b', label: '' },
+    );
+  });
+});

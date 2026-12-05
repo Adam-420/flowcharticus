@@ -61,12 +61,23 @@ describe('geometry', () => {
   });
 
   describe('edgeGeometry', () => {
+    /** An automatic connection is the quadratic curve through this one point, written as a cubic. */
+    const expectBend = (geom: ReturnType<typeof edgeGeometry>, point: { x: number; y: number }) => {
+      for (const [anchor, control] of [
+        [geom.start, geom.control1],
+        [geom.end, geom.control2],
+      ] as const) {
+        expect(anchor.x + (control.x - anchor.x) * 1.5).toBeCloseTo(point.x);
+        expect(anchor.y + (control.y - anchor.y) * 1.5).toBeCloseTo(point.y);
+      }
+    };
+
     it('computes straight quadratic curve when hasReversePair is false', () => {
       const from = makeNode('a', 'step', 0, 0); // half: 86, 33
       const to = makeNode('b', 'step', 300, 0); // half: 86, 33
       const geom = edgeGeometry(from, to, false, defaultNodeRegistry);
 
-      expect(geom.control).toEqual({ x: 150, y: 0 });
+      expectBend(geom, { x: 150, y: 0 });
       expect(geom.start).toEqual({ x: 86, y: 0 });
       expect(geom.end).toEqual({ x: 214, y: 0 });
       expect(geom.labelPos).toEqual({ x: 150, y: 0 });
@@ -78,14 +89,16 @@ describe('geometry', () => {
       const geom = edgeGeometry(from, to, true, defaultNodeRegistry);
 
       // dx=300, dy=0, len=300, off=34 -> cx = 150 - 0 = 150, cy = 0 + (300/300)*34 = 34
-      expect(geom.control).toEqual({ x: 150, y: 34 });
+      expectBend(geom, { x: 150, y: 34 });
       expect(geom.start.x).toBeCloseTo(86, 6);
       expect(geom.start.y).toBeCloseTo(86 * (34 / 150), 6);
       expect(geom.end.x).toBeCloseTo(214, 6);
       expect(geom.end.y).toBeCloseTo(86 * (34 / 150), 6);
 
-      const expectedLabelX = 0.25 * geom.start.x + 0.5 * geom.control.x + 0.25 * geom.end.x;
-      const expectedLabelY = 0.25 * geom.start.y + 0.5 * geom.control.y + 0.25 * geom.end.y;
+      const expectedLabelX =
+        (geom.start.x + 3 * geom.control1.x + 3 * geom.control2.x + geom.end.x) / 8;
+      const expectedLabelY =
+        (geom.start.y + 3 * geom.control1.y + 3 * geom.control2.y + geom.end.y) / 8;
       expect(geom.labelPos.x).toBeCloseTo(expectedLabelX, 6);
       expect(geom.labelPos.y).toBeCloseTo(expectedLabelY, 6);
     });
@@ -94,8 +107,8 @@ describe('geometry', () => {
       const from = makeNode('a', 'step', 100, 100);
       const to = makeNode('b', 'step', 100, 100);
       const geom = edgeGeometry(from, to, true, defaultNodeRegistry);
-      expect(Number.isNaN(geom.control.x)).toBe(false);
-      expect(Number.isNaN(geom.control.y)).toBe(false);
+      expect(Number.isNaN(geom.control1.x)).toBe(false);
+      expect(Number.isNaN(geom.control1.y)).toBe(false);
     });
   });
 
@@ -242,5 +255,31 @@ describe('panToShow', () => {
 
   it('pans just far enough from either edge', () => {
     expect(panToShow(view, { x: 0, y: 600 }, size, canvas)).toEqual({ x: 66, y: -36, k: 1 });
+  });
+});
+
+describe('edge shaping', () => {
+  const from = makeNode('a', 'step', 0, 0);
+  const to = makeNode('b', 'step', 400, 0);
+
+  it('leaves and arrives on the chosen sides, setting off square to them', () => {
+    const geom = edgeGeometry(from, to, false, defaultNodeRegistry, {
+      fromSide: 'bottom',
+      toSide: 'top',
+    });
+    expect(geom.start.x).toBeCloseTo(0);
+    expect(geom.start.y).toBeCloseTo(33);
+    expect(geom.end.y).toBeCloseTo(-33);
+    expect(geom.control1.x).toBeCloseTo(0);
+    expect(geom.control1.y).toBeGreaterThan(geom.start.y);
+    expect(geom.control2.y).toBeLessThan(geom.end.y);
+  });
+
+  it('keeps a hand-shaped curve with its steps', () => {
+    const curve = { from: { x: 0, y: 150 }, to: { x: 0, y: -150 } };
+    const geom = edgeGeometry(from, to, false, defaultNodeRegistry, { curve });
+    expect(geom.control1).toEqual({ x: 0, y: 150 });
+    expect(geom.control2).toEqual({ x: 400, y: -150 });
+    expect(geom.start.y).toBeCloseTo(33);
   });
 });

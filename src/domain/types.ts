@@ -30,7 +30,24 @@ export interface FlowNode {
   readonly link: LayerPath | null;
 }
 
-export interface FlowEdge {
+export const NODE_SIDES = ['top', 'right', 'bottom', 'left'] as const;
+
+export type NodeSide = (typeof NODE_SIDES)[number];
+
+/** A hand-shaped curve: where each of its two control points sits, relative to a step's centre. */
+export interface EdgeCurve {
+  readonly from: Point;
+  readonly to: Point;
+}
+
+/** How a connection is drawn. Anything absent is worked out automatically. */
+export interface EdgeShape {
+  readonly fromSide?: NodeSide;
+  readonly toSide?: NodeSide;
+  readonly curve?: EdgeCurve;
+}
+
+export interface FlowEdge extends EdgeShape {
   readonly id: string;
   readonly from: string;
   readonly to: string;
@@ -102,7 +119,8 @@ export interface Rect {
 export interface EdgeGeometry {
   readonly start: Point;
   readonly end: Point;
-  readonly control: Point;
+  readonly control1: Point;
+  readonly control2: Point;
   readonly labelPos: Point;
 }
 

@@ -42,6 +42,7 @@ import type {
   LayerContext,
   LayerEntry,
   LayerPath,
+  NodeSide,
   NodeTypeId,
   Point,
   Rect,
@@ -436,11 +437,12 @@ export class AppStore implements AppPorts {
   }
 
   /** Adds a step of the default type, connected from an existing one. */
-  addConnectedNode(fromNodeId: string, point: Point): CommandResult {
+  addConnectedNode(fromNodeId: string, point: Point, fromSide?: NodeSide): CommandResult {
     return this.dispatch({
       type: 'ADD_CONNECTED_NODE',
       path: this.path,
       fromNodeId,
+      ...(fromSide && { fromSide }),
       nodeType: DEFAULT_NODE_TYPE,
       x: point.x,
       y: point.y,

@@ -1,14 +1,18 @@
 import { EMPTY_PROCESS_NOTES, PROCESS_FIELDS, withNotes } from './notes.js';
 import type { NodeTypeRegistry } from './node-registry.js';
 import { parseLayoutSettings } from './symmetric-layout.js';
+import { NODE_SIDES } from './types.js';
 import type {
+  EdgeShape,
   FlowDocument,
   FlowEdge,
   FlowNode,
   IdGenerator,
   Layer,
   LayerPath,
+  NodeSide,
   NodeTypeId,
+  Point,
   ProcessNotes,
 } from './types.js';
 
@@ -99,6 +103,32 @@ function normalizeEdgeId(rawId: unknown, ids: IdGenerator): string {
   return ids.nextId('e');
 }
 
+function normalizeSide(raw: unknown): NodeSide | undefined {
+  return NODE_SIDES.find((side) => side === raw);
+}
+
+function normalizeOffset(raw: unknown): Point | null {
+  if (!isRecord(raw)) return null;
+  const { x, y } = raw;
+  return typeof x === 'number' && Number.isFinite(x) && typeof y === 'number' && Number.isFinite(y)
+    ? { x, y }
+    : null;
+}
+
+/** Keeps only what is valid, so that anything else falls back to automatic. */
+function normalizeEdgeShape(raw: Record<string, unknown>): EdgeShape {
+  const fromSide = normalizeSide(raw.fromSide);
+  const toSide = normalizeSide(raw.toSide);
+  const curve = isRecord(raw.curve) ? raw.curve : {};
+  const from = normalizeOffset(curve.from);
+  const to = normalizeOffset(curve.to);
+  return {
+    ...(fromSide && { fromSide }),
+    ...(toSide && { toSide }),
+    ...(from && to && { curve: { from, to } }),
+  };
+}
+
 /** Normalizes and validates a raw layer object, filtering invalid nodes and dangling edges. */
 export function normalizeLayer(
   raw: unknown,
@@ -136,6 +166,7 @@ export function normalizeLayer(
       from: rawEdge.from,
       to: rawEdge.to,
       label: toStringOrEmpty(rawEdge.label),
+      ...normalizeEdgeShape(rawEdge),
     });
   }
 

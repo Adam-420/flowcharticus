@@ -1178,6 +1178,18 @@ html[data-side='off'] .edge-tgl.right svg {
   stroke-linejoin: round;
   pointer-events: none;
 }
+.bends line {
+  stroke: var(--accent);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+  pointer-events: none;
+}
+.bend {
+  fill: var(--panel);
+  stroke: var(--accent);
+  stroke-width: 2;
+  cursor: move;
+}
 .mk {
   fill: var(--edge);
 }

@@ -699,3 +699,43 @@ describe('commands', () => {
     });
   });
 });
+
+describe('SHAPE_EDGE', () => {
+  const registry = createDefaultNodeRegistry();
+  const ids = { nextId: (prefix = 'n') => `${prefix}-new` };
+  const doc: FlowDocument = {
+    title: 't',
+    root: { nodes: [], edges: [{ id: 'e1', from: 'a', to: 'b', label: '' }] },
+  };
+  const curve = { from: { x: 1, y: 2 }, to: { x: 3, y: 4 } };
+  const run = (start: FlowDocument, patch: object) =>
+    executeCommand(start, { type: 'SHAPE_EDGE', path: [], edgeId: 'e1', ...patch }, ids, registry);
+
+  it('sets a curve, drops it when a side changes, and swaps both ends on flip', () => {
+    const curved = run(doc, { curve }).doc;
+    expect(curved.root.edges[0]).toMatchObject({ curve });
+    expect(run(curved, { fromSide: 'top' }).doc.root.edges[0]).not.toHaveProperty('curve');
+
+    const shaped = run(run(doc, { fromSide: 'top' }).doc, { curve }).doc;
+    const flipped = executeCommand(
+      shaped,
+      { type: 'FLIP_EDGE', path: [], edgeId: 'e1' },
+      ids,
+      registry,
+    ).doc;
+    expect(flipped.root.edges[0]).toEqual({
+      id: 'e1',
+      from: 'b',
+      to: 'a',
+      label: '',
+      toSide: 'top',
+      curve: { from: curve.to, to: curve.from },
+    });
+  });
+
+  it('goes back to automatic with null and reports no change otherwise', () => {
+    expect(run(doc, { curve: null }).changed).toBe(false);
+    const sided = run(doc, { toSide: 'left' }).doc;
+    expect(run(sided, { toSide: null }).doc.root.edges[0]).toEqual(doc.root.edges[0]);
+  });
+});

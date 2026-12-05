@@ -10,6 +10,7 @@ import type {
   LayerContext,
   LayerEntry,
   LayerPath,
+  NodeSide,
   NodeTypeId,
   Point,
   Rect,
@@ -108,7 +109,7 @@ export interface EditingPort {
   beginEditSession(): EditSession;
   addNodeNear(nodeType: NodeTypeId, centre: Point): CommandResult;
   addNodeAt(point: Point): CommandResult;
-  addConnectedNode(fromNodeId: string, point: Point): CommandResult;
+  addConnectedNode(fromNodeId: string, point: Point, fromSide?: NodeSide): CommandResult;
   dropNodeInto(nodeId: string, targetNodeId: string, session?: EditSession): CommandResult;
   canPaste(): boolean;
   copySelection(): boolean;

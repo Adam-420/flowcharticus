@@ -1,8 +1,10 @@
 import type { NodeTypeRegistry } from './node-registry.js';
 import type {
   EdgeGeometry,
+  EdgeShape,
   FlowNode,
   Layer,
+  NodeSide,
   NodeTypeId,
   Point,
   Rect,
@@ -16,6 +18,14 @@ const CLEAR_GAP_PX = 20;
 const CLEAR_STEP_PX = 40;
 const CLEAR_RINGS = 15;
 const PAIR_CURVE_OFFSET = 34;
+const SIDE_REACH_MIN = 40;
+const SIDE_REACH_MAX = 160;
+const SIDE_NORMALS: Readonly<Record<NodeSide, Point>> = {
+  top: { x: 0, y: -1 },
+  right: { x: 1, y: 0 },
+  bottom: { x: 0, y: 1 },
+  left: { x: -1, y: 0 },
+};
 const FIT_MIN_SCALE = 0.3;
 const FIT_MAX_SCALE = 1.25;
 const ZOOM_MIN_SCALE = 0.25;
@@ -68,28 +78,72 @@ function outlinePoint(node: FlowNode, target: Point, registry: NodeTypeRegistry)
   return along(inside);
 }
 
-/** Computes quadratic Bezier endpoints, control point, and midpoint label position for an edge. */
+/** The middle of one side of what is drawn for a step. */
+export function sidePoint(node: FlowNode, side: NodeSide, registry: NodeTypeRegistry): Point {
+  const normal = SIDE_NORMALS[side];
+  const far = { x: node.x + normal.x * 1000, y: node.y + normal.y * 1000 };
+  return outlinePoint(node, far, registry);
+}
+
+/** The point a fraction t of the way along a connection. */
+export function edgePoint(geometry: EdgeGeometry, t: number): Point {
+  const { start, control1, control2, end } = geometry;
+  const u = 1 - t;
+  const [a, b, c, d] = [u ** 3, 3 * u ** 2 * t, 3 * u * t ** 2, t ** 3];
+  return {
+    x: a * start.x + b * control1.x + c * control2.x + d * end.x,
+    y: a * start.y + b * control1.y + c * control2.y + d * end.y,
+  };
+}
+
+/** The SVG path of a connection. */
+export function edgePath({ start, control1, control2, end }: EdgeGeometry): string {
+  return `M${start.x} ${start.y}C${control1.x} ${control1.y} ${control2.x} ${control2.y} ${end.x} ${end.y}`;
+}
+
+/**
+ * Computes the cubic Bezier endpoints, control points and midpoint label position for an edge.
+ * A hand-shaped curve wins; otherwise a chosen side makes the line set off square to it.
+ */
 export function edgeGeometry(
   from: FlowNode,
   to: FlowNode,
   hasReversePair: boolean,
   registry: NodeTypeRegistry,
+  shape: EdgeShape = {},
 ): EdgeGeometry {
+  const { fromSide, toSide, curve } = shape;
   const dx = to.x - from.x;
   const dy = to.y - from.y;
   const length = Math.hypot(dx, dy) || 1;
   const offset = hasReversePair ? PAIR_CURVE_OFFSET : 0;
-  const control: Point = {
+  const middle: Point = {
     x: (from.x + to.x) / 2 - (dy / length) * offset,
     y: (from.y + to.y) / 2 + (dx / length) * offset,
   };
-  const start = outlinePoint(from, control, registry);
-  const end = outlinePoint(to, control, registry);
-  const labelPos: Point = {
-    x: 0.25 * start.x + 0.5 * control.x + 0.25 * end.x,
-    y: 0.25 * start.y + 0.5 * control.y + 0.25 * end.y,
-  };
-  return { start, end, control, labelPos };
+  const reach = Math.min(SIDE_REACH_MAX, Math.max(SIDE_REACH_MIN, length / 2));
+  const outFrom = (point: Point, side: NodeSide): Point => ({
+    x: point.x + SIDE_NORMALS[side].x * reach,
+    y: point.y + SIDE_NORMALS[side].y * reach,
+  });
+  const anchor = (node: FlowNode, side: NodeSide | undefined, aim: Point): Point =>
+    side ? sidePoint(node, side, registry) : outlinePoint(node, aim, registry);
+
+  const held1 = curve && { x: from.x + curve.from.x, y: from.y + curve.from.y };
+  const held2 = curve && { x: to.x + curve.to.x, y: to.y + curve.to.y };
+  const start = anchor(from, fromSide, held1 ?? middle);
+  const end = anchor(to, toSide, held2 ?? middle);
+
+  // An end with no side chosen leans towards the middle, as an automatic connection does
+  const lean = (point: Point): Point => ({
+    x: point.x + ((middle.x - point.x) * 2) / 3,
+    y: point.y + ((middle.y - point.y) * 2) / 3,
+  });
+  const control1 = held1 ?? (fromSide ? outFrom(start, fromSide) : lean(start));
+  const control2 = held2 ?? (toSide ? outFrom(end, toSide) : lean(end));
+
+  const geometry = { start, end, control1, control2, labelPos: start };
+  return { ...geometry, labelPos: edgePoint(geometry, 0.5) };
 }
 
 /** Word-wraps text to maxChars per line and truncates overflow lines with an ellipsis. */
@@ -302,14 +356,9 @@ export function ownerOffset(
     const to = layer.nodes.find((other) => other.id === edge.to);
     if (!from || !to) continue;
     const paired = layer.edges.some((other) => other.from === edge.to && other.to === edge.from);
-    const { start, control, end } = edgeGeometry(from, to, paired, registry);
+    const geometry = edgeGeometry(from, to, paired, registry, edge);
     for (let i = 0; i <= 100; i += 1) {
-      const t = i / 100;
-      const [a, b, c] = [(1 - t) ** 2, 2 * t * (1 - t), t ** 2];
-      points.push({
-        x: a * start.x + b * control.x + c * end.x,
-        y: a * start.y + b * control.y + c * end.y,
-      });
+      points.push(edgePoint(geometry, i / 100));
     }
   }
   const crossed = (offset: number): boolean =>

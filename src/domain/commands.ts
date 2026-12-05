@@ -23,8 +23,10 @@ import type {
   FlowEdge,
   FlowNode,
   IdGenerator,
+  EdgeCurve,
   Layer,
   LayerPath,
+  NodeSide,
   NodeTypeId,
   NoteStyle,
   ProcessNotes,
@@ -60,6 +62,7 @@ export type DocumentCommand =
       readonly nodeType: NodeTypeId;
       readonly x: number;
       readonly y: number;
+      readonly fromSide?: NodeSide;
     }
   | {
       readonly type: 'MOVE_NODE';
@@ -102,6 +105,16 @@ export type DocumentCommand =
       readonly from: string;
       readonly to: string;
       readonly label?: string;
+      readonly fromSide?: NodeSide;
+    }
+  | {
+      readonly type: 'SHAPE_EDGE';
+      readonly path: LayerPath;
+      readonly edgeId: string;
+      /** null goes back to automatic; absent leaves it alone. Changing a side drops the curve. */
+      readonly fromSide?: NodeSide | null;
+      readonly toSide?: NodeSide | null;
+      readonly curve?: EdgeCurve | null;
     }
   | {
       readonly type: 'UPDATE_EDGE';
@@ -208,11 +221,13 @@ function buildEdge(
   ids: IdGenerator,
   registry: NodeTypeRegistry,
   explicitLabel?: string,
+  fromSide?: NodeSide,
 ): FlowEdge {
   const existingOuts = layer.edges.filter((edge) => edge.from === fromNode.id).length;
   const label = explicitLabel ?? registry.get(fromNode.type).defaultOutgoingEdgeLabel(existingOuts);
   const edgeId = generateUniqueId(existingEdgeIdSet(layer), ids, 'e');
-  return { id: edgeId, from: fromNode.id, to: toId, label };
+  const edge = { id: edgeId, from: fromNode.id, to: toId, label };
+  return fromSide ? { ...edge, fromSide } : edge;
 }
 
 function executeAddNode(
@@ -249,6 +264,7 @@ function executeAddConnectedNode(
   y: number,
   ids: IdGenerator,
   registry: NodeTypeRegistry,
+  fromSide?: NodeSide,
 ): CommandResult {
   const ctx = getLayerAt(doc, path);
   if (!ctx) {
@@ -260,7 +276,15 @@ function executeAddConnectedNode(
   }
   const createdNodeId = generateUniqueId(existingNodeIdSet(ctx.layer), ids);
   const nextNode = buildNewNode(createdNodeId, nodeType, x, y, registry);
-  const nextEdge = buildEdge(ctx.layer, fromNode, createdNodeId, ids, registry);
+  const nextEdge = buildEdge(
+    ctx.layer,
+    fromNode,
+    createdNodeId,
+    ids,
+    registry,
+    undefined,
+    fromSide,
+  );
   const nextDoc = updateLayerAt(doc, path, (layer) => ({
     ...layer,
     nodes: [...layer.nodes, nextNode],
@@ -501,6 +525,7 @@ function executeAddEdge(
   ids: IdGenerator,
   registry: NodeTypeRegistry,
   label?: string,
+  fromSide?: NodeSide,
 ): CommandResult {
   if (from === to) {
     return noChange(doc);
@@ -518,7 +543,7 @@ function executeAddEdge(
     return noChange(doc);
   }
 
-  const nextEdge = buildEdge(ctx.layer, fromNode, to, ids, registry, label);
+  const nextEdge = buildEdge(ctx.layer, fromNode, to, ids, registry, label, fromSide);
   const nextDoc = updateLayerAt(doc, path, (layer) => ({
     ...layer,
     edges: [...layer.edges, nextEdge],
@@ -552,6 +577,57 @@ function executeUpdateEdge(
   return nextDoc ? { doc: nextDoc, changed: true } : fail(doc, 'Target layer not found');
 }
 
+function executeShapeEdge(
+  doc: FlowDocument,
+  command: Extract<DocumentCommand, { type: 'SHAPE_EDGE' }>,
+): CommandResult {
+  const { path, edgeId } = command;
+  const ctx = getLayerAt(doc, path);
+  if (!ctx) {
+    return fail(doc, 'Target layer not found');
+  }
+  const edge = findEdge(ctx.layer, edgeId);
+  if (!edge) {
+    return fail(doc, 'Edge not found');
+  }
+  const fromSide = command.fromSide === undefined ? edge.fromSide : (command.fromSide ?? undefined);
+  const toSide = command.toSide === undefined ? edge.toSide : (command.toSide ?? undefined);
+  const sideChanged = fromSide !== edge.fromSide || toSide !== edge.toSide;
+  const kept = sideChanged ? undefined : edge.curve;
+  const curve = command.curve === undefined ? kept : (command.curve ?? undefined);
+  if (!sideChanged && curve === edge.curve) {
+    return noChange(doc);
+  }
+  const { id, from, to, label } = edge;
+  const shaped: FlowEdge = {
+    id,
+    from,
+    to,
+    label,
+    ...(fromSide && { fromSide }),
+    ...(toSide && { toSide }),
+    ...(curve && { curve }),
+  };
+  const nextDoc = updateLayerAt(doc, path, (layer) => ({
+    ...layer,
+    edges: layer.edges.map((item) => (item.id === edgeId ? shaped : item)),
+  }));
+  return nextDoc ? { doc: nextDoc, changed: true } : fail(doc, 'Target layer not found');
+}
+
+/** The same connection running the other way, drawn along the same line. */
+function reverseEdge({ id, from, to, label, fromSide, toSide, curve }: FlowEdge): FlowEdge {
+  return {
+    id,
+    from: to,
+    to: from,
+    label,
+    ...(toSide && { fromSide: toSide }),
+    ...(fromSide && { toSide: fromSide }),
+    ...(curve && { curve: { from: curve.to, to: curve.from } }),
+  };
+}
+
 function executeFlipEdge(doc: FlowDocument, path: LayerPath, edgeId: string): CommandResult {
   const ctx = getLayerAt(doc, path);
   if (!ctx) {
@@ -569,9 +645,7 @@ function executeFlipEdge(doc: FlowDocument, path: LayerPath, edgeId: string): Co
   }
   const nextDoc = updateLayerAt(doc, path, (layer) => ({
     ...layer,
-    edges: layer.edges.map((item) =>
-      item.id === edgeId ? { ...item, from: item.to, to: item.from } : item,
-    ),
+    edges: layer.edges.map((item) => (item.id === edgeId ? reverseEdge(item) : item)),
   }));
   return nextDoc ? { doc: nextDoc, changed: true } : fail(doc, 'Target layer not found');
 }
@@ -838,6 +912,7 @@ export function executeCommand(
         command.y,
         ids,
         registry,
+        command.fromSide,
       );
     case 'MOVE_NODE':
       return executeMoveNode(doc, command.path, command.nodeId, command.x, command.y);
@@ -858,7 +933,10 @@ export function executeCommand(
         ids,
         registry,
         command.label,
+        command.fromSide,
       );
+    case 'SHAPE_EDGE':
+      return executeShapeEdge(doc, command);
     case 'UPDATE_EDGE':
       return executeUpdateEdge(doc, command.path, command.edgeId, command.label);
     case 'FLIP_EDGE':
