@@ -386,6 +386,33 @@ describe('UI adapters integration (jsdom)', () => {
     });
   });
 
+  it('opens one top bar menu at a time and applies background settings', async () => {
+    const { open, preferences } = createHarness();
+    await open();
+    const file = queryRequired<HTMLElement>('#file-menu');
+    const view = queryRequired<HTMLElement>('#view-menu');
+    const button = (id: string) => queryRequired<HTMLButtonElement>(id);
+
+    button('#file-menu-btn').click();
+    expect(file.hidden).toBe(false);
+    button('#view-menu-btn').click();
+    expect([file.hidden, view.hidden]).toEqual([true, false]);
+
+    const speed = queryRequired<HTMLInputElement>('#star-speed');
+    speed.value = '200';
+    speed.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(preferences.loadBackground().speed).toBe(200);
+    button('#stars-reset').click();
+    expect(preferences.loadBackground().speed).toBe(100);
+    expect(view.hidden).toBe(false);
+
+    pressKey('Escape');
+    expect(view.hidden).toBe(true);
+    button('#view-menu-btn').click();
+    document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    expect(view.hidden).toBe(true);
+  });
+
   describe('4. Edge selection, label editing, flipping, and deletion', () => {
     it('selects an edge, edits its label, flips its direction, and deletes it', async () => {
       const { open, store } = createHarness();

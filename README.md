@@ -21,7 +21,7 @@ npm run build          # Typecheck + build standalone dist/FlowCharticus.html
 
 The app opens on a start screen where you choose **Open chart file** or **New chart file**. Your chart lives in that JSON file.
 
-- Nothing is written until you press **Save** or **Ctrl+S**. The top bar shows whether there are unsaved changes, and the **Save** button pulses while there are, in a colour chosen for each theme. **New**, **Open file**, **Save**, **Save as**, **Undo** and **Redo** are at the top left; rename the chart with the pencil on the top layer in the Layers panel.
+- Nothing is written until you press **Save** or **Ctrl+S**. The top bar shows whether there are unsaved changes, and the **Save** button pulses while there are, in a colour chosen for each theme. **New**, **Open file**, **Save** and **Save as** are in the **File** menu at the top left, beside **Undo** and **Redo**; theme and background settings are in the **View** menu; rename the chart with the pencil on the top layer in the Layers panel.
 - **Present mode works from the keyboard:** arrows move between steps, **Enter** opens a sub-flow, **Backspace** goes up, **Space** opens or closes a step's notes (several can stay open), **L** follows a link (**Alt+Left** returns), **F** fits the chart and **Esc** goes up. In edit mode, **Ctrl+C**, **Ctrl+X** and **Ctrl+V** copy, cut and paste a step with everything under it, also into another chart opened afterwards.
 - **Save as** (**Alt+Shift+S**) writes a copy under another name and carries on in the copy. **New** creates a blank chart file and **Open file** switches to an existing one.
 - A step's notes are either **Information only** (one box) or **Process model** (Inputs, Outputs, Resources and Controls), chosen in the details panel.

@@ -53,88 +53,141 @@
               <rect x="2" y="9" width="15" height="11" rx="2" />
             </svg>
           </button>
-          <button class="btn with-icon" id="new-file" type="button">
-            <svg
-              width="15"
-              height="15"
-              viewBox="0 0 16 16"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.5"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              aria-hidden="true"
+          <div class="menu">
+            <button
+              class="btn"
+              id="file-menu-btn"
+              type="button"
+              aria-expanded="false"
+              aria-controls="file-menu"
             >
-              <path d="M3 1.5h6.5L13 5v9.5H3Z" />
-              <path d="M9.5 1.5V5H13" />
-              <path d="M8 7.5v4M6 9.5h4" />
-            </svg>
-            New
-          </button>
-          <button class="btn with-icon" id="open-file" type="button">
-            <svg
-              width="15"
-              height="15"
-              viewBox="0 0 16 16"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.5"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              aria-hidden="true"
+              File
+            </button>
+            <div class="menu-pop" id="file-menu" role="group" aria-label="File" hidden>
+              <button class="btn with-icon" id="new-file" type="button">
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M3 1.5h6.5L13 5v9.5H3Z" />
+                  <path d="M9.5 1.5V5H13" />
+                  <path d="M8 7.5v4M6 9.5h4" />
+                </svg>
+                New
+              </button>
+              <button class="btn with-icon" id="open-file" type="button">
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M1.5 13V3h4.5l1.5 2h7v8Z" />
+                  <path d="M1.5 7h13" />
+                </svg>
+                Open file
+              </button>
+              <button
+                class="btn primary save"
+                id="save"
+                type="button"
+                title="Save (Ctrl+S)"
+                aria-keyshortcuts="Control+S"
+              >
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M2 2h9.5L14 4.5V14H2Z" />
+                  <path d="M5 2v4h5V2M4.5 14V9.5h7V14" />
+                </svg>
+                Save
+                <kbd aria-hidden="true">Ctrl+S</kbd>
+              </button>
+              <button
+                class="btn with-icon"
+                id="save-as"
+                type="button"
+                title="Save a copy under another name (Alt+Shift+S)"
+                aria-keyshortcuts="Alt+Shift+S"
+              >
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M7 14H2V2h8.5L13 4.5V7" />
+                  <path d="M4.5 2v3.5H10V2" />
+                  <path d="M12 9.5v5M9.5 12h5" />
+                </svg>
+                Save as <kbd aria-hidden="true">Alt+Shift+S</kbd>
+              </button>
+            </div>
+          </div>
+          <div class="menu">
+            <button
+              class="btn"
+              id="view-menu-btn"
+              type="button"
+              aria-expanded="false"
+              aria-controls="view-menu"
             >
-              <path d="M1.5 13V3h4.5l1.5 2h7v8Z" />
-              <path d="M1.5 7h13" />
-            </svg>
-            Open file
-          </button>
-          <button
-            class="btn primary save"
-            id="save"
-            type="button"
-            title="Save (Ctrl+S)"
-            aria-keyshortcuts="Control+S"
-          >
-            <svg
-              width="15"
-              height="15"
-              viewBox="0 0 16 16"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.5"
-              stroke-linejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M2 2h9.5L14 4.5V14H2Z" />
-              <path d="M5 2v4h5V2M4.5 14V9.5h7V14" />
-            </svg>
-            Save
-            <kbd aria-hidden="true">Ctrl+S</kbd>
-          </button>
-          <button
-            class="btn with-icon"
-            id="save-as"
-            type="button"
-            title="Save a copy under another name (Alt+Shift+S)"
-            aria-keyshortcuts="Alt+Shift+S"
-          >
-            <svg
-              width="15"
-              height="15"
-              viewBox="0 0 16 16"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.5"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M7 14H2V2h8.5L13 4.5V7" />
-              <path d="M4.5 2v3.5H10V2" />
-              <path d="M12 9.5v5M9.5 12h5" />
-            </svg>
-            Save as <kbd aria-hidden="true">Alt+Shift+S</kbd>
-          </button>
+              View
+            </button>
+            <div class="menu-pop" id="view-menu" role="group" aria-label="View" hidden>
+              <label class="menu-row" for="theme"
+                >Theme<select class="btn" id="theme">
+                  <option value="auto">Auto</option>
+                  <option value="light">Light</option>
+                  <option value="dark">Dark</option>
+                  <option value="high-contrast">High contrast</option>
+                  <option value="sepia">Sepia</option>
+                  <option value="midnight">Midnight</option>
+                  <option value="forest">Forest</option>
+                </select></label
+              >
+              <h3 class="kicker">Background</h3>
+              <label class="menu-row" for="stars"
+                >Drifting stars<input type="checkbox" id="stars"
+              /></label>
+              <label class="menu-row" for="star-speed"
+                >Speed<input type="range" id="star-speed" min="25" max="400" step="5"
+              /></label>
+              <label class="menu-row" for="star-brightness"
+                >Brightness<input type="range" id="star-brightness" min="20" max="200" step="5"
+              /></label>
+              <label class="menu-row" for="star-twinkle"
+                >Twinkle<input type="checkbox" id="star-twinkle"
+              /></label>
+              <button class="btn" id="stars-reset" type="button" data-keep-open>
+                Reset background
+              </button>
+            </div>
+          </div>
           <span id="file-status" class="file-status" role="status"></span>
           <button
             class="btn with-icon edit-only"
@@ -293,15 +346,6 @@
           >
             + Layer above
           </button>
-          <select class="btn" id="theme" aria-label="Theme" title="Theme">
-            <option value="auto">Auto</option>
-            <option value="light">Light</option>
-            <option value="dark">Dark</option>
-            <option value="high-contrast">High contrast</option>
-            <option value="sepia">Sepia</option>
-            <option value="midnight">Midnight</option>
-            <option value="forest">Forest</option>
-          </select>
         </div>
       </header>
 
@@ -323,6 +367,7 @@
         </button>
         <div class="crumbs" id="crumbs" aria-label="Current layer"></div>
         <div class="stage" id="stage">
+          <div class="sky" aria-hidden="true"><i></i><i></i><i></i></div>
           <svg id="svg" role="application" aria-label="Flowchart canvas"></svg>
           <div class="toolbar edit-only" id="toolbar"></div>
           <div class="zoom" role="group" aria-label="Zoom">

@@ -17,17 +17,34 @@ export const THEMES = [
 
 export type ThemePreference = (typeof THEMES)[number];
 
+/** The drifting star background. Speed and brightness are percentages of the standard. */
+export interface BackgroundPreferences {
+  readonly stars: boolean;
+  readonly speed: number;
+  readonly brightness: number;
+  readonly twinkle: boolean;
+}
+
+export const DEFAULT_BACKGROUND: BackgroundPreferences = {
+  stars: true,
+  speed: 100,
+  brightness: 100,
+  twinkle: true,
+};
+
 export interface PanelPreferences {
   outline: boolean;
   side: boolean;
 }
 
-/** Persistence port for panel and color theme preferences. */
+/** Persistence port for panel, color theme and background preferences. */
 export interface AppearancePreferencesPort {
   loadPanelPrefs(): PanelPreferences;
   savePanelPrefs(prefs: PanelPreferences): void;
   loadTheme(): ThemePreference | null;
   saveTheme(theme: ThemePreference): void;
+  loadBackground(): BackgroundPreferences;
+  saveBackground(prefs: BackgroundPreferences): void;
 }
 
 /** Persistence port for Sym settings. */

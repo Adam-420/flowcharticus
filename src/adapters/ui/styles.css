@@ -333,6 +333,7 @@ html[data-sliding-side][data-side='off'] .side {
   display: none;
 }
 /* A halo while there is something to save, in a colour each theme picks to stand out */
+#file-menu-btn.unsaved,
 .btn.save.unsaved {
   box-shadow: 0 0 0 2px var(--pulse);
   animation: save-pulse 2.4s ease-in-out infinite;
@@ -345,9 +346,56 @@ html[data-sliding-side][data-side='off'] .side {
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  #file-menu-btn.unsaved,
   .btn.save.unsaved {
     animation: none;
   }
+}
+
+.menu {
+  position: relative;
+  flex: none;
+}
+.menu-pop {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 250px;
+  padding: 8px;
+  background: var(--panel);
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.25);
+}
+.menu-pop[hidden] {
+  display: none;
+}
+.menu-pop .btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.menu-pop .btn kbd {
+  margin-left: auto;
+}
+.menu-pop .kicker {
+  margin: 6px 0 0;
+}
+.menu-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.menu-row input[type='range'] {
+  width: 140px;
+}
+.menu-row input:disabled {
+  opacity: 0.4;
 }
 
 .seg {
@@ -664,6 +712,102 @@ html[data-side='off'] .edge-tgl.right svg {
 }
 #svg:active {
   cursor: grabbing;
+}
+
+/* The star background takes the place of the dot grid while it is switched on */
+html[data-stars='on'] #svg {
+  background-image: none !important;
+}
+.sky {
+  display: none;
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+html[data-stars='on'] .sky {
+  display: block;
+}
+/* Each layer overhangs by one tile and drifts by exactly that, so the loop has no seam */
+.sky i {
+  position: absolute;
+  opacity: var(--star-opacity, 1);
+  inset: calc(var(--tile) * -1) 0 0 calc(var(--tile) * -1);
+  background-size: var(--tile) var(--tile);
+}
+.sky i:nth-child(1) {
+  --tile: 190px;
+  --star: color-mix(in srgb, var(--ink) var(--star-boost, 0%), var(--dot));
+  background-image:
+    radial-gradient(circle at 8px 112px, var(--star) 0.7px, transparent 1.2999999999999998px),
+    radial-gradient(circle at 44px 50px, var(--star) 0.7px, transparent 1.2999999999999998px),
+    radial-gradient(circle at 143px 65px, var(--star) 0.7px, transparent 1.2999999999999998px),
+    radial-gradient(circle at 113px 145px, var(--star) 0.7px, transparent 1.2999999999999998px),
+    radial-gradient(circle at 154px 44px, var(--star) 0.7px, transparent 1.2999999999999998px),
+    radial-gradient(circle at 117px 169px, var(--star) 0.7px, transparent 1.2999999999999998px),
+    radial-gradient(circle at 21px 124px, var(--star) 0.7px, transparent 1.2999999999999998px),
+    radial-gradient(circle at 33px 109px, var(--star) 0.7px, transparent 1.2999999999999998px),
+    radial-gradient(circle at 32px 176px, var(--star) 0.7px, transparent 1.2999999999999998px);
+  background-position: calc(var(--pan-x, 0px) * 0.22) calc(var(--pan-y, 0px) * 0.22);
+  animation: drift calc(150s / var(--star-speed, 1)) linear infinite;
+}
+.sky i:nth-child(2) {
+  --tile: 310px;
+  --star: color-mix(
+    in srgb,
+    var(--ink) var(--star-boost, 0%),
+    color-mix(in srgb, var(--dot) 40%, var(--muted))
+  );
+  background-image:
+    radial-gradient(circle at 33px 233px, var(--star) 1.1px, transparent 1.7000000000000002px),
+    radial-gradient(circle at 31px 297px, var(--star) 1.1px, transparent 1.7000000000000002px),
+    radial-gradient(circle at 95px 176px, var(--star) 1.1px, transparent 1.7000000000000002px),
+    radial-gradient(circle at 99px 223px, var(--star) 1.1px, transparent 1.7000000000000002px),
+    radial-gradient(circle at 53px 10px, var(--star) 1.1px, transparent 1.7000000000000002px),
+    radial-gradient(circle at 110px 25px, var(--star) 1.1px, transparent 1.7000000000000002px),
+    radial-gradient(circle at 171px 273px, var(--star) 1.1px, transparent 1.7000000000000002px),
+    radial-gradient(circle at 55px 186px, var(--star) 1.1px, transparent 1.7000000000000002px);
+  background-position: calc(var(--pan-x, 0px) * 0.4) calc(var(--pan-y, 0px) * 0.4);
+  animation: drift calc(110s / var(--star-speed, 1)) linear infinite;
+}
+.sky i:nth-child(3) {
+  --tile: 470px;
+  --star: color-mix(in srgb, var(--ink) var(--star-boost, 0%), var(--muted));
+  background-image:
+    radial-gradient(circle at 357px 248px, var(--star) 1.6px, transparent 2.2px),
+    radial-gradient(circle at 382px 376px, var(--star) 1.6px, transparent 2.2px),
+    radial-gradient(circle at 75px 306px, var(--star) 1.6px, transparent 2.2px),
+    radial-gradient(circle at 129px 20px, var(--star) 1.6px, transparent 2.2px),
+    radial-gradient(circle at 97px 423px, var(--star) 1.6px, transparent 2.2px),
+    radial-gradient(circle at 211px 194px, var(--star) 1.6px, transparent 2.2px);
+  background-position: calc(var(--pan-x, 0px) * 0.65) calc(var(--pan-y, 0px) * 0.65);
+  animation:
+    drift calc(80s / var(--star-speed, 1)) linear infinite,
+    twinkle 7s ease-in-out infinite alternate;
+}
+@keyframes drift {
+  to {
+    transform: translate(var(--tile), var(--tile));
+  }
+}
+@keyframes twinkle {
+  from {
+    opacity: var(--star-opacity, 1);
+  }
+  to {
+    opacity: calc(var(--star-opacity, 1) * 0.45);
+  }
+}
+html[data-twinkle='off'] .sky i:nth-child(3) {
+  animation-name: drift, none;
+}
+:root[data-theme='high-contrast'] .sky i {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sky i {
+    animation: none;
+  }
 }
 
 .toolbar {

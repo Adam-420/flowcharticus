@@ -50,6 +50,7 @@ describe('LocalPreferencesAdapter', () => {
       PANEL_KEY: 'flowcharticus-panels',
       THEME_KEY: 'flowcharticus-theme',
       LAYOUT_KEY: 'flowcharticus-layout',
+      BACKGROUND_KEY: 'flowcharticus-background',
     });
   });
 
@@ -142,5 +143,37 @@ describe('Sym settings', () => {
     expect(adapter('not json').loadLayout()).toBeNull();
     expect(adapter('{"style":"nope"}').loadLayout()).toBeNull();
     expect(adapter('{"style":"radial","ring":"big"}').loadLayout()?.ring).toBe(0);
+  });
+});
+
+describe('background preferences', () => {
+  it('round-trips, falls back for invalid values and survives storage that fails', () => {
+    const saved = new Map<string, string>();
+    const prefs = new LocalPreferencesAdapter({
+      getItem: (key) => saved.get(key) ?? null,
+      setItem: (key, value) => void saved.set(key, value),
+    });
+    const standard = { stars: true, speed: 100, brightness: 100, twinkle: true };
+    expect(prefs.loadBackground()).toEqual(standard);
+    const chosen = { stars: false, speed: 200, brightness: 40, twinkle: false };
+    prefs.saveBackground(chosen);
+    expect(prefs.loadBackground()).toEqual(chosen);
+
+    for (const bad of ['nonsense', 'null', '{"speed":-1,"stars":"no"}']) {
+      saved.set(STORAGE_KEYS.BACKGROUND_KEY, bad);
+      expect(prefs.loadBackground()).toEqual(standard);
+    }
+
+    const broken = new LocalPreferencesAdapter({
+      getItem: () => {
+        throw new Error('blocked');
+      },
+      setItem: () => {
+        throw new Error('blocked');
+      },
+    });
+    expect(() => broken.saveBackground(chosen)).not.toThrow();
+    expect(broken.loadBackground()).toEqual(standard);
+    expect(new LocalPreferencesAdapter(null).loadBackground()).toEqual(standard);
   });
 });

@@ -1,8 +1,10 @@
-import type {
-  AppearancePreferencesPort,
-  LayoutPreferencesPort,
-  PanelPreferences,
-  ThemePreference,
+import {
+  DEFAULT_BACKGROUND,
+  type AppearancePreferencesPort,
+  type BackgroundPreferences,
+  type LayoutPreferencesPort,
+  type PanelPreferences,
+  type ThemePreference,
 } from '../ui-ports.js';
 import type { LayoutSettings } from '../../domain/symmetric-layout.js';
 
@@ -19,6 +21,7 @@ export class InMemoryPreferencesAdapter
   private panelPrefs: PanelPreferences;
   private theme: ThemePreference | null;
   private layout: LayoutSettings | null = null;
+  private background: BackgroundPreferences = DEFAULT_BACKGROUND;
 
   constructor(options: InMemoryPreferencesOptions = {}) {
     this.panelPrefs = { ...(options.panelPrefs ?? { outline: true, side: true }) };
@@ -43,6 +46,16 @@ export class InMemoryPreferencesAdapter
   /** Persists the selected color theme preference. */
   saveTheme(theme: ThemePreference): void {
     this.theme = theme;
+  }
+
+  /** Returns the stored background settings. */
+  loadBackground(): BackgroundPreferences {
+    return { ...this.background };
+  }
+
+  /** Persists the background settings. */
+  saveBackground(prefs: BackgroundPreferences): void {
+    this.background = { ...prefs };
   }
 
   /** Returns the stored Sym settings, or null if unset. */

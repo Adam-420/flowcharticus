@@ -4,8 +4,10 @@ import type { NodeTypeRegistry } from '../../domain/node-registry.js';
 import type { Direction } from '../../domain/spatial-navigation.js';
 import type { AppMode, LayerPath, NodeTypeId, Point } from '../../domain/types.js';
 import {
+  DEFAULT_BACKGROUND,
   THEMES,
   type AppearancePreferencesPort,
+  type BackgroundPreferences,
   type ClockPort,
   type DialogPort,
   type FullscreenPort,
@@ -18,6 +20,7 @@ import { CrumbsRenderer } from './crumbs-renderer.js';
 import { LayerPickerController } from './dialog-adapter.js';
 import { escapeHtml, requireElement } from './dom-utils.js';
 import { HelpDialogController } from './help-dialog.js';
+import { MenuController } from './menu-controller.js';
 import { OutlineRenderer } from './outline-renderer.js';
 import { PanelSlider, type PanelName } from './panel-slider.js';
 import { SideRenderer } from './side-renderer.js';
@@ -63,6 +66,7 @@ export class AppShell {
   private readonly slider: PanelSlider;
   private readonly help: HelpDialogController;
   private readonly sym: SymPanelController;
+  private readonly menus: MenuController;
   private readonly fullscreen: FullscreenPort;
 
   private readonly undoBtn: HTMLButtonElement;
@@ -154,6 +158,7 @@ export class AppShell {
 
     this.slider = new PanelSlider(this.doc.documentElement, deps.clock);
     this.help = new HelpDialogController(this.doc);
+    this.menus = new MenuController(this.doc, ['file', 'view']);
     this.sym = new SymPanelController(this.doc, this.store, this.preferences, () =>
       this.canvas.fitCurrentView(),
     );
@@ -187,6 +192,7 @@ export class AppShell {
   private applySavedPreferences(): void {
     const { dataset } = this.doc.documentElement;
     this.applyTheme(this.preferences.loadTheme() ?? 'auto');
+    this.applyBackground(this.preferences.loadBackground());
     const panels = this.preferences.loadPanelPrefs();
     if (!panels.outline) dataset.outline = 'off';
     if (!panels.side) dataset.side = 'off';
@@ -388,6 +394,25 @@ export class AppShell {
     );
     requireElement(this.doc, 'edge-side').addEventListener('click', () => this.togglePanel('side'));
 
+    const input = (id: string) => requireElement<HTMLInputElement>(this.doc, id);
+    const change = (prefs: BackgroundPreferences): void => {
+      this.applyBackground(prefs);
+      this.preferences.saveBackground(prefs);
+    };
+    for (const id of ['stars', 'star-speed', 'star-brightness', 'star-twinkle']) {
+      input(id).addEventListener('input', () =>
+        change({
+          stars: input('stars').checked,
+          speed: Number(input('star-speed').value),
+          brightness: Number(input('star-brightness').value),
+          twinkle: input('star-twinkle').checked,
+        }),
+      );
+    }
+    requireElement(this.doc, 'stars-reset').addEventListener('click', () =>
+      change({ ...DEFAULT_BACKGROUND, stars: input('stars').checked }),
+    );
+
     this.themeSelect.addEventListener('change', () => {
       const theme = THEMES.find((name) => name === this.themeSelect.value) ?? 'auto';
       this.applyTheme(theme);
@@ -447,6 +472,13 @@ export class AppShell {
       }
 
       if (this.startScreen.isOpen()) return;
+
+      // Keys pressed in a menu adjust its settings, and must not also move about the chart
+      if (this.menus.isOpen() && event.key === 'Escape') {
+        this.menus.close();
+        return;
+      }
+      if (this.menus.contains(event.target as Node | null)) return;
 
       // Not Ctrl+Shift+S, which Edge keeps for its screen capture
       if (event.altKey && event.shiftKey && !event.ctrlKey && event.code === 'KeyS') {
@@ -616,7 +648,10 @@ export class AppShell {
     }
     status.title = text;
     status.classList.toggle('unsaved', unsaved);
-    requireElement(this.doc, 'save').classList.toggle('unsaved', unsaved);
+    // The File button carries the halo too, as Save is out of sight inside its menu
+    for (const id of ['save', 'file-menu-btn']) {
+      requireElement(this.doc, id).classList.toggle('unsaved', unsaved);
+    }
   }
 
   private setMode(mode: AppMode): void {
@@ -702,6 +737,23 @@ export class AppShell {
       side: this.isPanelOn('side'),
     });
     this.syncPanelButtons();
+  }
+
+  private applyBackground({ stars, speed, brightness, twinkle }: BackgroundPreferences): void {
+    const root = this.doc.documentElement;
+    root.dataset.stars = stars ? 'on' : 'off';
+    root.dataset.twinkle = twinkle ? 'on' : 'off';
+    root.style.setProperty('--star-speed', String(speed / 100));
+    root.style.setProperty('--star-opacity', String(Math.min(1, brightness / 100)));
+    // Above the standard brightness the stars are mixed towards the text colour
+    root.style.setProperty('--star-boost', `${Math.max(0, brightness - 100) * 0.7}%`);
+
+    const input = (id: string) => requireElement<HTMLInputElement>(this.doc, id);
+    input('stars').checked = stars;
+    input('star-speed').value = String(speed);
+    input('star-brightness').value = String(brightness);
+    input('star-twinkle').checked = twinkle;
+    for (const id of ['star-speed', 'star-brightness', 'star-twinkle']) input(id).disabled = !stars;
   }
 
   private applyTheme(theme: ThemePreference): void {

@@ -178,6 +178,9 @@ export class CanvasRenderer {
     }
     this.svgEl.style.backgroundSize = `${24 * v.k}px ${24 * v.k}px`;
     this.svgEl.style.backgroundPosition = `${v.x}px ${v.y}px`;
+    // The star layers follow a pan by differing amounts, which gives them depth
+    this.svgEl.parentElement?.style.setProperty('--pan-x', `${v.x}px`);
+    this.svgEl.parentElement?.style.setProperty('--pan-y', `${v.y}px`);
     this.callbacks.onViewApplied();
   }
 

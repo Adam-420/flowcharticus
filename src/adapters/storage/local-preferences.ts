@@ -1,6 +1,8 @@
 import {
+  DEFAULT_BACKGROUND,
   THEMES,
   type AppearancePreferencesPort,
+  type BackgroundPreferences,
   type LayoutPreferencesPort,
   type PanelPreferences,
   type ThemePreference,
@@ -12,6 +14,7 @@ export const STORAGE_KEYS = {
   PANEL_KEY: 'flowcharticus-panels',
   THEME_KEY: 'flowcharticus-theme',
   LAYOUT_KEY: 'flowcharticus-layout',
+  BACKGROUND_KEY: 'flowcharticus-background',
 } as const;
 
 /** Minimal synchronous key-value storage abstraction (compatible with window.localStorage). */
@@ -96,6 +99,40 @@ export class LocalPreferencesAdapter implements AppearancePreferencesPort, Layou
       this.store.setItem(STORAGE_KEYS.THEME_KEY, theme);
     } catch {
       // Ignore storage write errors for non-critical theme preference.
+    }
+  }
+
+  /** Loads the background settings, using the standard value for anything missing or invalid. */
+  loadBackground(): BackgroundPreferences {
+    let saved: Partial<Record<keyof BackgroundPreferences, unknown>> = {};
+    try {
+      const raw = this.store?.getItem(STORAGE_KEYS.BACKGROUND_KEY);
+      saved = { ...(JSON.parse(raw ?? '{}') as object) };
+    } catch {
+      // Unreadable settings fall back to the standard ones.
+    }
+    const flag = (key: 'stars' | 'twinkle'): boolean => {
+      const value = saved[key];
+      return typeof value === 'boolean' ? value : DEFAULT_BACKGROUND[key];
+    };
+    const amount = (key: 'speed' | 'brightness'): number => {
+      const value = saved[key];
+      return typeof value === 'number' && value > 0 ? value : DEFAULT_BACKGROUND[key];
+    };
+    return {
+      stars: flag('stars'),
+      speed: amount('speed'),
+      brightness: amount('brightness'),
+      twinkle: flag('twinkle'),
+    };
+  }
+
+  /** Persists the background settings, ignoring storage errors. */
+  saveBackground(prefs: BackgroundPreferences): void {
+    try {
+      this.store?.setItem(STORAGE_KEYS.BACKGROUND_KEY, JSON.stringify(prefs));
+    } catch {
+      // Ignore storage write errors for non-critical preferences.
     }
   }
 
