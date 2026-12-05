@@ -18,7 +18,7 @@ import {
   edgeGeometry,
   edgePath,
   ownerOffset,
-  STACK_OFFSETS,
+  stackOffsets,
   screenToWorld,
   sidePoint,
   wrapText,
@@ -26,6 +26,7 @@ import {
 } from '../../domain/geometry.js';
 import type { NodeTypeRegistry } from '../../domain/node-registry.js';
 import { hasNotes, noteStyleOf } from '../../domain/notes.js';
+import { subflowDepth } from '../../domain/tree.js';
 import { NODE_SIDES } from '../../domain/types.js';
 import type {
   EdgeCurve,
@@ -347,7 +348,7 @@ export class CanvasRenderer {
 
     if (hasChild) {
       const shapeMarkup = spec.renderShapeSvg(spec.size);
-      for (const offset of STACK_OFFSETS) {
+      for (const offset of stackOffsets(node)) {
         out += `<g class="stack" transform="translate(${offset} ${offset})">${shapeMarkup}</g>`;
       }
     }
@@ -390,7 +391,9 @@ export class CanvasRenderer {
     if (hasChild && node.child) {
       const badgePos = spec.subflowBadgePos(spec.size);
       const count = node.child.nodes.length;
-      out += `<g class="badge" transform="translate(${badgePos.x} ${badgePos.y})"><title>Open sub-flow (${count} steps)</title><rect x="-23" y="-10" width="46" height="20" rx="10"/><text text-anchor="middle" dominant-baseline="central" y="1">\u25b8 ${count}</text></g>`;
+      const depth = subflowDepth(node);
+      const summary = `${count} step${count === 1 ? '' : 's'}, ${depth} level${depth === 1 ? '' : 's'} deep`;
+      out += `<g class="badge" transform="translate(${badgePos.x} ${badgePos.y})"><title>Open sub-flow (${summary})</title><rect x="-23" y="-10" width="46" height="20" rx="10"/><text text-anchor="middle" dominant-baseline="central" y="1">\u25b8 ${count}</text></g>`;
     }
 
     if (state.mode === 'edit') {

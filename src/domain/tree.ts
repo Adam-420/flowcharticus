@@ -210,3 +210,9 @@ export function updateLayerAt(
     root: nextRoot,
   };
 }
+
+/** How many layers of sub-flow lie under a step, following the deepest branch. */
+export function subflowDepth(node: FlowNode): number {
+  if (node.child === null) return 0;
+  return 1 + Math.max(0, ...node.child.nodes.map(subflowDepth));
+}

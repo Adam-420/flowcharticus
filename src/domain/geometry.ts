@@ -11,9 +11,14 @@ import type {
   Size,
   Viewport,
 } from './types.js';
+import { subflowDepth } from './tree.js';
 
-/** How far each outline behind a step with a sub-flow is shifted right and down. */
-export const STACK_OFFSETS = [10, 5];
+/** Deeper sub-flows than this draw no further outlines. */
+const STACK_MAX = 7;
+/** The usual gap between outlines. */
+const STACK_GAP_PX = 5;
+/** The farthest a stack sticks out. Stacks too deep for the usual gap share this evenly. */
+const STACK_DEPTH_PX = 20;
 const CLEAR_GAP_PX = 20;
 const CLEAR_STEP_PX = 40;
 const CLEAR_RINGS = 15;
@@ -35,6 +40,16 @@ const ZOOM_MAX_SCALE = 2.5;
 export function snapToGrid(value: number, gridSize = 20): number {
   const snapped = Math.round(value / gridSize) * gridSize;
   return snapped === 0 ? 0 : snapped;
+}
+
+/**
+ * How far each outline behind a step is shifted right and down, farthest first. There is one for
+ * each layer of sub-flow under the step, always evenly spaced.
+ */
+export function stackOffsets(node: FlowNode): number[] {
+  const count = Math.min(STACK_MAX, subflowDepth(node));
+  const gap = Math.min(STACK_GAP_PX, STACK_DEPTH_PX / count);
+  return Array.from({ length: count }, (_, index) => gap * (count - index));
 }
 
 /** Returns the half-width and half-height of a node using the provided registry. */
@@ -63,8 +78,9 @@ function outlinePoint(node: FlowNode, target: Point, registry: NodeTypeRegistry)
     x: edge.x + (target.x - edge.x) * t,
     y: edge.y + (target.y - edge.y) * t,
   });
+  const offsets = stackOffsets(node);
   const covered = (point: Point): boolean =>
-    STACK_OFFSETS.some((offset) =>
+    offsets.some((offset) =>
       spec.hitTest({ ...node, x: node.x + offset, y: node.y + offset }, point.x, point.y),
     );
   // Halves the stretch between the step's own edge and the target until the way out is found
@@ -346,7 +362,8 @@ export function ownerOffset(
   registry: NodeTypeRegistry,
 ): number {
   const half = halfSize(node, registry).y;
-  const below = half + (node.child === null ? 15 : 24);
+  const outlines = stackOffsets(node)[0];
+  const below = half + (outlines === undefined ? 15 : 14 + outlines);
   const above = -half - 18;
 
   const points: Point[] = [];
